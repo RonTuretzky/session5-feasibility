@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Is This Actually Possible? — A Feasibility Deep-Dive</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>What It Actually Takes — A Feasibility Deep-Dive</title>
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reset.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.css" />
@@ -590,6 +590,19 @@
     .reveal .ex-flow .exstep .t { flex:1; }
 
     /* ===== Per-slide notes ===== */
+    /* Hidden by default — the ✎ Notes toggle (top-right) reveals them */
+    .reveal .slide-note { display: none; }
+    .reveal.show-notes .slide-note { display: block; }
+    #notes-toggle {
+      position: fixed; top: 14px; right: 16px; z-index: 1200;
+      background: rgba(20,20,20,0.7); border: 1px solid var(--accent);
+      color: var(--accent); border-radius: 20px; padding: 7px 13px;
+      font-family: "Inter", sans-serif; font-size: 12px; letter-spacing: 0.03em;
+      cursor: pointer; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.4); line-height: 1;
+    }
+    #notes-toggle.on { background: var(--accent); color: #1a1a1a; }
+    @media print { #notes-toggle { display: none !important; } }
     .reveal .slide-note {
       margin: 1.3em auto 0; max-width: 920px; text-align: left;
       font-family: "Inter", sans-serif;
@@ -634,6 +647,36 @@
       .reveal .slide-note textarea { border-style: solid; }
     }
     .reveal.print-pdf .big-nav { display: none !important; }
+
+    /* ===================================================================
+       MOBILE / NARROW SCREENS — stack multi-column layouts, shrink chrome
+       (Reveal scales the whole slide, so this mainly makes zoomed-in
+        reading a clean single vertical column instead of side-by-side.)
+       =================================================================== */
+    @media (max-width: 768px) {
+      .reveal .twocol,
+      .reveal .threecol,
+      .reveal .calc-grid,
+      .reveal .land-cols,
+      .reveal .ose-grid,
+      .reveal .legal-grid,
+      .reveal .sys-grid,
+      .reveal .hold-grid,
+      .reveal .gate-grid,
+      .reveal .fw-grid,
+      .reveal .model-grid,
+      .reveal .quiz-options { grid-template-columns: 1fr !important; }
+      .reveal .req-hero, .reveal .scale-hero { grid-template-columns: 1fr !important; }
+      .reveal .ose-stat, .reveal .buyflow { flex-wrap: wrap; }
+      .reveal .ose-stat .s { min-width: 42%; }
+      .reveal .calc-grid { gap: 0.8em; }
+      /* Smaller floating controls so they don't cover content on a phone */
+      .big-nav { width: 44px; height: 44px; font-size: 24px; }
+      .big-nav.prev { left: 6px; } .big-nav.next { right: 6px; }
+      #zoom-controls { bottom: 10px; right: 10px; padding: 3px 5px; }
+      #zoom-controls button { width: 26px; height: 26px; font-size: 15px; }
+      #notes-toggle { top: 10px; right: 10px; font-size: 11px; padding: 6px 9px; }
+    }
   </style>
 </head>
 <body>
@@ -647,7 +690,7 @@
 
   <section class="title-slide">
     <span class="chip chip-frame">Session 5</span>
-    <h1 style="margin-top:0.3em;">Is This Actually Possible?</h1>
+    <h1 style="margin-top:0.3em;">What It Actually Takes</h1>
     <p class="subtitle">A Feasibility Deep-Dive</p>
     <p class="small" style="margin-top:0.6em;">What it really takes — land, equipment, infrastructure, legal entity.<br/>And the economics that make sharing pay: children, housing, food, healthcare, pensions.</p>
     <p class="tiny">Design an Agrarian Industrial Commune · The Convent · Greenpoint, Brooklyn</p>
@@ -1293,7 +1336,7 @@ xychart-beta
   <section id="notes-slide" style="text-align:center;">
     <span class="chip chip-frame">Your notes</span>
     <h2 style="margin-top:0.3em;">Take your notes with you</h2>
-    <p class="small" style="max-width:840px; margin:0.4em auto 0;">Every slide has a notes box at the bottom — jot comments as we go. This gathers them all, labeled by slide, so you can paste them straight into your project write-up.</p>
+    <p class="small" style="max-width:840px; margin:0.4em auto 0;">Tap <strong style="color:var(--accent);">✎ Notes</strong> (top-right) to add a notes box to every slide — jot comments as we go. This gathers them all, labeled by slide, so you can paste them straight into your project write-up.</p>
     <div style="margin-top:1.1em;">
       <button id="copy-notes-btn" class="notes-btn" type="button">⧉ Copy all my notes</button>
       <button id="download-notes-btn" class="notes-btn secondary" type="button">Download .md</button>
@@ -1317,6 +1360,8 @@ xychart-beta
   <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
   <button id="zoom-reset" type="button" aria-label="Reset zoom" title="Reset zoom (0)" style="font-size: 13px;">⤺</button>
 </div>
+
+<button id="notes-toggle" type="button" title="Show or hide the per-slide notes boxes">✎ Notes</button>
 
 <script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/notes/notes.js"></script>
@@ -1931,10 +1976,22 @@ xychart-beta
       `<div class="savenote">${res.note}</div>`;
   }
 
+  // Stop touch drags inside interactive widgets from triggering Reveal's
+  // swipe navigation (so dragging a slider on a phone doesn't flip slides).
+  function guardTouch(el) {
+    if (!el || el.dataset.touchGuard) return;
+    el.dataset.touchGuard = '1';
+    ['touchstart', 'touchmove', 'touchend'].forEach(ev =>
+      el.addEventListener(ev, e => e.stopPropagation(), { passive: true }));
+  }
   function initInteractive() {
     const lw = document.getElementById('land-widget');
     if (lw && !lw.children.length) renderLandWidget();
     document.querySelectorAll('[data-econ]').forEach(el => { if (!el.children.length) renderEcon(el); });
+    // touch guards on the persistent widget containers
+    guardTouch(document.getElementById('calc-root'));
+    guardTouch(lw);
+    document.querySelectorAll('[data-econ]').forEach(guardTouch);
   }
   Reveal.on('ready', initInteractive);
   Reveal.on('slidechanged', initInteractive);
@@ -2060,6 +2117,23 @@ xychart-beta
       });
     }
   }
+  // ----- notes visibility toggle -----
+  const NOTES_VIS_KEY = 'session5-notes-visible';
+  function applyNotesVisibility(on) {
+    const reveal = document.querySelector('.reveal');
+    const btn = document.getElementById('notes-toggle');
+    if (reveal) reveal.classList.toggle('show-notes', on);
+    if (btn) { btn.classList.toggle('on', on); btn.textContent = on ? '✎ Notes: on' : '✎ Notes'; }
+    localStorage.setItem(NOTES_VIS_KEY, on ? '1' : '0');
+  }
+  (function setupNotesToggle() {
+    const btn = document.getElementById('notes-toggle');
+    if (!btn) return;
+    let on = localStorage.getItem(NOTES_VIS_KEY) === '1';   // default: hidden
+    applyNotesVisibility(on);
+    btn.addEventListener('click', () => { on = !on; applyNotesVisibility(on); });
+  })();
+
   Reveal.on('ready', () => { injectNotes(); wireNotesButtons(); refreshPreview(); });
   Reveal.on('slidechanged', (event) => {
     if (event.currentSlide && event.currentSlide.id === 'notes-slide') refreshPreview();

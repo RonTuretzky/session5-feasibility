@@ -1,0 +1,2069 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Is This Actually Possible? — A Feasibility Deep-Dive</title>
+
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reset.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/theme/black.css" id="theme" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+
+  <style>
+    :root {
+      --bg: #1a1a1a;
+      --paper: #FAF7F2;
+      --ink: #2a2622;
+      --muted: #b9a77a;
+      --input: #2D5A3D;      /* hard inputs — land/infra/legal (green = ground) */
+      --scale: #B5651D;      /* economies of scale (amber) */
+      --caution: #8B0000;    /* risk / failure modes (deep red) */
+      --accent: #d4a373;
+    }
+    .reveal { font-family: "Cormorant Garamond", Georgia, "Times New Roman", serif; color: #f3ead3; background: var(--bg); }
+    .reveal h1, .reveal h2, .reveal h3, .reveal h4 {
+      font-family: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      letter-spacing: -0.01em;
+      text-transform: none;
+      color: #f5deb3;
+    }
+    .reveal h1 { font-size: 1.9em; line-height: 1.15; }
+    .reveal h2 { font-size: 1.3em; }
+    .reveal h3 { font-size: 1.0em; color: var(--accent); }
+
+    /* ===== Scrollable overflow on overlong slides ===== */
+    .reveal .slides > section,
+    .reveal .slides > section > section {
+      max-height: 100% !important;
+      overflow-y: auto !important;
+      overflow-x: hidden;
+      box-sizing: border-box;
+      padding-top: 8px;
+      padding-bottom: 28px;
+      zoom: var(--slide-zoom, 1);
+    }
+
+    /* ===== In-slide zoom controls (bottom-right) ===== */
+    #zoom-controls {
+      position: fixed;
+      bottom: 16px; right: 16px;
+      z-index: 1200;
+      display: flex; gap: 6px;
+      background: rgba(20,20,20,0.7);
+      border: 1px solid var(--accent);
+      border-radius: 22px;
+      padding: 4px 8px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      font-family: "Inter", sans-serif;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+    }
+    #zoom-controls button {
+      width: 32px; height: 32px;
+      border: none; background: transparent;
+      color: var(--accent); font-size: 18px; font-weight: 600;
+      cursor: pointer; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      transition: background 0.12s;
+      padding: 0;
+    }
+    #zoom-controls button:hover { background: rgba(212,163,115,0.2); }
+    #zoom-controls .zoom-level {
+      display: flex; align-items: center;
+      color: var(--accent); font-size: 11px; min-width: 36px;
+      font-family: "JetBrains Mono", monospace;
+      justify-content: center; letter-spacing: 0.05em;
+    }
+    @media print { #zoom-controls { display: none !important; } }
+    .reveal.print-pdf #zoom-controls { display: none !important; }
+    /* Pretty scrollbar */
+    .reveal .slides > section::-webkit-scrollbar,
+    .reveal .slides > section > section::-webkit-scrollbar { width: 8px; }
+    .reveal .slides > section::-webkit-scrollbar-track,
+    .reveal .slides > section > section::-webkit-scrollbar-track { background: rgba(212,163,115,0.06); }
+    .reveal .slides > section::-webkit-scrollbar-thumb,
+    .reveal .slides > section > section::-webkit-scrollbar-thumb { background: rgba(212,163,115,0.5); border-radius: 4px; }
+    .reveal .slides > section::-webkit-scrollbar-thumb:hover,
+    .reveal .slides > section > section::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+    .reveal blockquote {
+      border-left: 3px solid var(--accent);
+      padding: 0.4em 1em;
+      background: rgba(212, 163, 115, 0.08);
+      font-style: italic;
+      width: 92%;
+      font-family: "Cormorant Garamond", serif;
+      font-size: 1.0em;
+      line-height: 1.4;
+    }
+    .reveal blockquote cite {
+      display: block;
+      font-style: normal;
+      font-size: 0.55em;
+      margin-top: 0.4em;
+      color: var(--muted);
+      font-family: "Inter", sans-serif;
+    }
+    .reveal section img.scene { background: none; border: none; box-shadow: 0 6px 20px rgba(0,0,0,0.5); width: 100%; max-height: 460px; object-fit: cover; border-radius: 2px; }
+    .reveal .small { font-size: 0.62em; }
+    .reveal .tiny { font-size: 0.46em; color: #888; font-family: "Inter", sans-serif; }
+    .reveal .lede { color: var(--accent); font-style: italic; }
+    .reveal .mono { font-family: "JetBrains Mono", monospace; font-size: 0.85em; }
+
+    .reveal .credit {
+      display: block;
+      font-size: 0.42em;
+      color: #888;
+      font-style: italic;
+      margin-top: 0.3em;
+      font-family: "Inter", sans-serif;
+    }
+    .reveal .credit a { color: #aaa; text-decoration: none; border-bottom: 1px dotted #666; }
+    .reveal .credit a:hover { color: var(--accent); }
+
+    .reveal .chip {
+      display: inline-block;
+      font-size: 0.42em;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      padding: 0.25em 0.9em;
+      border-radius: 14px;
+      font-family: "Inter", sans-serif;
+      font-weight: 500;
+      vertical-align: middle;
+    }
+    .chip-input   { background: rgba(45, 90, 61, 0.30);   color: #8FCBA3; border: 1px solid #2D5A3D; }
+    .chip-scale   { background: rgba(181, 101, 29, 0.25); color: #E0A878; border: 1px solid #B5651D; }
+    .chip-caution { background: rgba(139, 0, 0, 0.25);    color: #E89090; border: 1px solid #B85050; }
+    .chip-frame   { background: rgba(212, 163, 115, 0.20); color: var(--accent); border: 1px solid var(--accent); }
+
+    .reveal section.title-slide h1 { font-size: 2.3em; line-height: 1.1; }
+    .reveal section.title-slide .subtitle { color: var(--accent); font-style: italic; margin-top: 0.6em; font-family: "Cormorant Garamond", serif; }
+
+    .reveal .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4em; text-align: left; align-items: start; }
+    .reveal .threecol { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1em; text-align: left; font-size: 0.78em; }
+
+    .reveal table { font-size: 0.5em; border-collapse: collapse; margin: 0.4em auto; }
+    .reveal th { color: var(--accent); border-bottom: 1px solid var(--accent); text-align: left; }
+    .reveal td, .reveal th { padding: 0.4em 0.6em; vertical-align: top; }
+    .reveal tr.total td { border-top: 1px solid var(--accent); color: #f5deb3; font-weight: 600; }
+
+    .reveal ul, .reveal ol { display: block; }
+    .reveal li { line-height: 1.4; margin-bottom: 0.3em; }
+
+    /* Keep full-width narrative paragraphs off the slide edges */
+    .reveal .slides > section > p.small,
+    .reveal .slides > section > p.lede { max-width: 1080px; margin-left: auto; margin-right: auto; }
+
+    /* ===== Requirement / input card (hard inputs) ===== */
+    .reveal .req-hero {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr;
+      gap: 2em;
+      text-align: left;
+      margin: 0.4em auto 0;
+      max-width: 1240px;
+      align-items: start;
+    }
+    .reveal .req-hero .axis {
+      border: 1.5px solid var(--input);
+      border-radius: 6px;
+      padding: 1em 1.2em;
+      background: rgba(45, 90, 61, 0.08);
+    }
+    .reveal .req-hero .axis .num {
+      font-family: "JetBrains Mono", monospace;
+      color: #8FCBA3;
+      font-size: 0.7em;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .reveal .req-hero .axis .name {
+      font-family: "Inter", sans-serif;
+      font-weight: 700;
+      font-size: 1.5em;
+      color: #f5deb3;
+      letter-spacing: -0.01em;
+      margin: 0.1em 0 0.4em;
+    }
+    .reveal .req-hero .axis .question {
+      font-family: "Cormorant Garamond", serif;
+      font-style: italic;
+      font-size: 0.8em;
+      color: #ccc;
+      line-height: 1.3;
+    }
+    .reveal .req-hero .axis .cost {
+      margin-top: 0.7em;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.62em;
+      color: var(--accent);
+      border-top: 1px dashed #4a5a4a;
+      padding-top: 0.5em;
+    }
+    .reveal .req-hero .body { font-size: 0.66em; line-height: 1.5; }
+    .reveal .req-hero .body ul { margin: 0.2em 0 0; padding-left: 1.1em; }
+    .reveal .req-hero .body strong { color: var(--accent); }
+
+    /* ===== Buy-order flow (equipment) ===== */
+    .reveal .buyflow { display:flex; flex-wrap:wrap; align-items:stretch; gap:0.45em; justify-content:center; max-width:1180px; margin:0.7em auto 0; }
+    .reveal .buyflow .step { flex:1 1 0; min-width:110px; background:rgba(45,90,61,0.08); border:1px solid #3a4a3a; border-radius:8px; padding:0.6em 0.4em 0.5em; text-align:center; position:relative; }
+    .reveal .buyflow .step.later { background:rgba(181,101,29,0.08); border-color:#5a4a3a; }
+    .reveal .buyflow .step .n { position:absolute; top:0.3em; left:0.45em; font-family:"JetBrains Mono",monospace; font-size:0.4em; color:#5a6a5a; }
+    .reveal .buyflow .step .em { font-size:1.5em; line-height:1; }
+    .reveal .buyflow .step .t { font-size:0.42em; color:#e8dcc0; font-family:"Inter",sans-serif; margin-top:0.35em; line-height:1.25; }
+    .reveal .buyflow .step .c { font-size:0.4em; color:#8FCBA3; font-family:"JetBrains Mono",monospace; margin-top:0.2em; }
+    .reveal .buyflow .step.later .c { color:#E0A878; }
+
+    /* ===== Gate cards (four hard inputs) ===== */
+    .reveal .gate-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      gap: 1em; max-width: 1200px; margin: 1.3em auto 0;
+    }
+    .reveal .gate-card {
+      background: rgba(45, 90, 61, 0.08);
+      border: 1px solid #3a4a3a; border-radius: 10px;
+      padding: 1.2em 0.9em 1em; text-align: center; position: relative;
+    }
+    .reveal .gate-card .gnum {
+      position: absolute; top: 0.6em; right: 0.8em;
+      font-family: "JetBrains Mono", monospace; font-size: 0.5em; color: #5a6a5a;
+    }
+    .reveal .gate-icon {
+      width: 54px; height: 54px; margin: 0 auto 0.6em; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(143, 203, 163, 0.12); border: 1.5px solid #2D5A3D;
+    }
+    .reveal .gate-icon svg {
+      width: 27px; height: 27px; stroke: #8FCBA3; fill: none;
+      stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    }
+    .reveal .gate-card .gname {
+      font-family: "Inter", sans-serif; font-weight: 700;
+      font-size: 0.78em; color: #f5deb3; margin-bottom: 0.35em;
+    }
+    .reveal .gate-card .gdesc {
+      font-size: 0.52em; color: #c9c2b4; line-height: 1.4; font-family: "Inter", sans-serif;
+    }
+    .reveal .gate-card .gbill {
+      margin-top: 0.6em; padding-top: 0.45em; border-top: 1px dashed #3a4a3a;
+      font-family: "JetBrains Mono", monospace; font-size: 0.48em; color: #8FCBA3;
+    }
+
+    /* ===== Economy-of-scale card ===== */
+    .reveal .scale-hero {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr;
+      gap: 2em;
+      text-align: left;
+      margin: 0.4em auto 0;
+      max-width: 1240px;
+      align-items: start;
+    }
+    .reveal .scale-hero .axis {
+      border: 1.5px solid var(--scale);
+      border-radius: 6px;
+      padding: 1em 1.2em;
+      background: rgba(181, 101, 29, 0.07);
+    }
+    .reveal .scale-hero .axis .num {
+      font-family: "JetBrains Mono", monospace;
+      color: #E0A878;
+      font-size: 0.7em; letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    .reveal .scale-hero .axis .name {
+      font-family: "Inter", sans-serif; font-weight: 700;
+      font-size: 1.5em; color: #f5deb3; letter-spacing: -0.01em;
+      margin: 0.1em 0 0.4em;
+    }
+    .reveal .scale-hero .axis .question {
+      font-family: "Cormorant Garamond", serif; font-style: italic;
+      font-size: 0.8em; color: #ccc; line-height: 1.3;
+    }
+    .reveal .scale-hero .body { font-size: 0.66em; line-height: 1.5; }
+    .reveal .scale-hero .body strong { color: var(--accent); }
+
+    /* ===== Cost comparison bars (alone vs shared) ===== */
+    .reveal .vs {
+      margin-top: 0.6em;
+      font-family: "Inter", sans-serif;
+      font-size: 0.6em;
+    }
+    .reveal .vs .barrow { margin-bottom: 0.55em; }
+    .reveal .vs .barrow .lab {
+      display: flex; justify-content: space-between;
+      margin-bottom: 0.2em; color: #ddd;
+    }
+    .reveal .vs .barrow .lab .amt { font-family: "JetBrains Mono", monospace; color: var(--accent); }
+    .reveal .vs .track { height: 12px; background: #2a2a2a; border-radius: 6px; overflow: hidden; }
+    .reveal .vs .track .fill { height: 100%; border-radius: 6px; }
+    .reveal .vs .fill.alone  { background: linear-gradient(90deg, #8B0000, #B85050); }
+    .reveal .vs .fill.shared { background: linear-gradient(90deg, #2D5A3D, #8FCBA3); }
+    .reveal .vs .saving {
+      margin-top: 0.3em; font-family: "JetBrains Mono", monospace;
+      color: #8FCBA3; font-size: 0.85em;
+    }
+
+    .reveal .takeaway {
+      margin-top: 1em;
+      padding: 0.6em 1em;
+      border-left: 4px solid var(--accent);
+      background: rgba(212, 163, 115, 0.07);
+      font-style: italic;
+      font-size: 0.7em;
+      color: #f3ead3;
+      text-align: left;
+    }
+    .reveal .takeaway::before { content: "→ "; color: var(--accent); font-style: normal; font-weight: bold; }
+
+    /* ===== Framework variable card ===== */
+    .reveal .fw-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.9em;
+      margin-top: 1em;
+    }
+    .reveal .fw-card {
+      background: rgba(245, 222, 179, 0.04);
+      border: 1px solid #555;
+      border-top: 4px solid var(--accent);
+      border-radius: 6px;
+      padding: 0.7em 0.8em;
+      text-align: left;
+      font-family: "Inter", sans-serif;
+    }
+    .reveal .fw-card .tag {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.5em; color: var(--accent);
+      letter-spacing: 0.1em; text-transform: uppercase;
+    }
+    .reveal .fw-card .fwname { font-size: 0.78em; font-weight: 700; color: #f5deb3; margin: 0.15em 0 0.3em; }
+    .reveal .fw-card .fwq {
+      font-family: "Cormorant Garamond", serif; font-style: italic;
+      font-size: 0.66em; color: #ccc; line-height: 1.3;
+    }
+    .reveal .fw-card .fwmeasure {
+      margin-top: 0.4em; border-top: 1px dashed #555; padding-top: 0.35em;
+      font-size: 0.55em; color: var(--muted);
+    }
+
+    .reveal .legend {
+      display: inline-block;
+      font-family: "Inter", sans-serif;
+      font-size: 0.42em;
+      color: #aaa;
+      padding: 0.4em 0.8em;
+      border: 1px dashed #555;
+      border-radius: 4px;
+      margin-top: 0.6em;
+      background: rgba(0,0,0,0.2);
+    }
+    .reveal .legend .pip { font-family: "JetBrains Mono", monospace; color: var(--accent); letter-spacing: 2px; }
+    .reveal .legend strong { color: var(--accent); letter-spacing: 0.08em; }
+
+    .reveal svg.diagram { max-width: 100%; height: auto; }
+    .reveal svg.diagram text { font-family: "Inter", sans-serif; fill: #f3ead3; }
+
+    /* ===== Mermaid styling ===== */
+    .reveal pre.mermaid {
+      background: transparent !important;
+      box-shadow: none !important;
+      text-align: center;
+      margin: 0.5em 0; padding: 0;
+      max-width: 100%; overflow: visible;
+    }
+    .reveal .mermaid svg { max-width: 100%; height: auto; }
+
+    /* ===== Big nav buttons ===== */
+    .big-nav {
+      position: fixed; top: 50%; transform: translateY(-50%);
+      z-index: 1100;
+      width: 70px; height: 70px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      background: rgba(20, 20, 20, 0.55);
+      color: var(--accent);
+      font-size: 34px; line-height: 1;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      transition: background 0.15s, transform 0.1s, opacity 0.15s, border-color 0.15s;
+      user-select: none;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.45);
+      padding: 0;
+    }
+    .big-nav:hover { background: var(--accent); color: #1a1a1a; }
+    .big-nav:active { transform: translateY(-50%) scale(0.94); }
+    .big-nav:disabled { opacity: 0.25; cursor: default; pointer-events: none; }
+    .big-nav.prev { left: 22px; }
+    .big-nav.next { right: 22px; }
+
+    /* ===== CALCULATOR ===== */
+    .reveal .calc-root {
+      max-width: 1180px; margin: 0 auto;
+      text-align: left;
+      font-family: "Inter", sans-serif;
+    }
+    .reveal .calc-header { text-align: center; margin-bottom: 0.8em; }
+    .reveal .calc-grid { display: grid; grid-template-columns: 0.95fr 1.05fr; gap: 1.4em; align-items: start; }
+    .reveal .calc-inputs {
+      background: rgba(45, 90, 61, 0.06);
+      border: 1px solid #3a4a3a; border-radius: 8px;
+      padding: 1em 1.1em;
+    }
+    .reveal .calc-inputs .grp { margin-bottom: 0.9em; }
+    .reveal .calc-inputs label {
+      display: flex; justify-content: space-between; align-items: baseline;
+      font-size: 0.56em; color: #ddd; margin-bottom: 0.25em;
+    }
+    .reveal .calc-inputs label .val {
+      font-family: "JetBrains Mono", monospace; color: var(--accent); font-size: 1.05em;
+    }
+    .reveal .calc-inputs input[type=range] {
+      width: 100%; accent-color: var(--accent); cursor: pointer; height: 4px;
+    }
+    .reveal .calc-inputs select {
+      width: 100%; background: #222; color: #f3ead3;
+      border: 1px solid #555; border-radius: 4px;
+      padding: 0.4em 0.5em; font-family: "Inter", sans-serif; font-size: 0.56em;
+      cursor: pointer;
+    }
+    .reveal .calc-out {
+      background: rgba(212, 163, 115, 0.05);
+      border: 1px solid #5a4a3a; border-radius: 8px;
+      padding: 1em 1.1em;
+    }
+    .reveal .verdict-box {
+      text-align: center; padding: 0.7em; border-radius: 6px;
+      margin-bottom: 0.9em; border: 1.5px solid;
+    }
+    .reveal .verdict-box .vlabel {
+      font-size: 0.5em; letter-spacing: 0.18em; text-transform: uppercase; color: #bbb;
+    }
+    .reveal .verdict-box .vname { font-size: 1.3em; font-weight: 700; margin: 0.15em 0; }
+    .reveal .verdict-box .vsub { font-size: 0.56em; color: #ccc; font-family: "Cormorant Garamond", serif; font-style: italic; }
+    .reveal .metric {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 0.4em 0; border-bottom: 1px solid rgba(212,163,115,0.15);
+      font-size: 0.6em;
+    }
+    .reveal .metric .k { color: #cbb; }
+    .reveal .metric .v { font-family: "JetBrains Mono", monospace; color: var(--accent); font-size: 1.05em; }
+    .reveal .metric .v.good { color: #8FCBA3; }
+    .reveal .metric .v.bad  { color: #E89090; }
+    .reveal .calc-note {
+      margin-top: 0.7em; font-size: 0.5em; color: #999; line-height: 1.5;
+      font-style: italic;
+    }
+    .reveal .calc-inputs .calc-hint {
+      margin: 0.2em 0 0; font-size: 0.42em; color: #8a8272; line-height: 1.4;
+      font-family: "Inter", sans-serif; font-style: normal;
+    }
+    .reveal .calc-inputs #income-note { color: var(--accent); }
+    .reveal .calc-savings {
+      margin-top: 0.7em; padding-top: 0.6em; border-top: 1px dashed #5a4a3a;
+    }
+    .reveal .calc-savings .sh {
+      font-size: 0.5em; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--accent); margin-bottom: 0.4em; font-weight: 600;
+    }
+
+    /* ===== Mini interactive widgets (land, econ) ===== */
+    .reveal .mini { background: rgba(45,90,61,0.06); border:1px solid #4a4436; border-radius:8px; padding:0.9em 1em; font-family:"Inter",sans-serif; font-size:0.62em; text-align:left; }
+    .reveal .mini.amber { background: rgba(181,101,29,0.07); border-color:#5a4a3a; }
+    .reveal .mini .seg { display:flex; flex-wrap:wrap; gap:0.4em; margin-bottom:0.3em; }
+    .reveal .mini .seg button { background:rgba(245,222,179,0.05); border:1px solid #555; border-radius:14px; color:#ddd; font-family:"Inter",sans-serif; font-size:0.8em; padding:0.35em 0.75em; cursor:pointer; transition:all 0.12s; }
+    .reveal .mini .seg button:hover { border-color:var(--accent); }
+    .reveal .mini .seg button.on { background:rgba(212,163,115,0.24); border-color:var(--accent); color:#f5deb3; font-weight:600; }
+    .reveal .mini label.rng { display:block; font-size:0.82em; color:#ddd; margin:0.55em 0 0.15em; }
+    .reveal .mini label.rng .v { font-family:"JetBrains Mono",monospace; color:var(--accent); float:right; }
+    .reveal .mini input[type=range] { width:100%; accent-color:var(--accent); height:4px; cursor:pointer; }
+    .reveal .mini .outs { display:flex; gap:0.5em; margin-top:0.7em; }
+    .reveal .mini .out { flex:1; text-align:center; background:rgba(212,163,115,0.07); border:1px solid #5a4a3a; border-radius:6px; padding:0.5em 0.3em; }
+    .reveal .mini .out .n { font-family:"JetBrains Mono",monospace; color:var(--accent); font-size:1.15em; font-weight:500; }
+    .reveal .mini .out .n.good { color:#8FCBA3; }
+    .reveal .mini .out .k { font-size:0.62em; color:#b9a77a; text-transform:uppercase; letter-spacing:0.06em; margin-top:0.25em; }
+    .reveal .mini .econbars { margin-top:0.7em; }
+    .reveal .mini .econbars .r { margin-bottom:0.5em; }
+    .reveal .mini .econbars .r .l { display:flex; justify-content:space-between; font-size:0.8em; color:#ddd; margin-bottom:0.18em; }
+    .reveal .mini .econbars .r .l .a { font-family:"JetBrains Mono",monospace; color:var(--accent); }
+    .reveal .mini .econbars .r .t { height:12px; background:#2a2a2a; border-radius:6px; overflow:hidden; }
+    .reveal .mini .econbars .r .t .f { height:100%; border-radius:6px; transition:width 0.3s; }
+    .reveal .mini .econbars .r .t .f.alone { background:linear-gradient(90deg,#8B0000,#B85050); }
+    .reveal .mini .econbars .r .t .f.shared { background:linear-gradient(90deg,#2D5A3D,#8FCBA3); }
+    .reveal .mini .savenote { margin-top:0.5em; font-family:"JetBrains Mono",monospace; color:#8FCBA3; font-size:0.82em; }
+    .reveal .mini .savenote b { color:#8FCBA3; }
+
+    /* two-column layout for interactive land slide */
+    .reveal .land-cols { display:grid; grid-template-columns:1.05fr 0.95fr; gap:1.5em; max-width:1240px; margin:0.7em auto 0; text-align:left; align-items:start; }
+    .reveal .land-facts { display:flex; flex-direction:column; gap:0.55em; }
+    .reveal .land-facts .lf { background:rgba(245,222,179,0.03); border:1px solid #444; border-left:3px solid var(--accent); border-radius:6px; padding:0.55em 0.8em; font-family:"Inter",sans-serif; font-size:0.5em; line-height:1.45; color:#cdc6b8; }
+    .reveal .land-facts .lf.warn { border-left-color:#B85050; }
+    .reveal .land-facts .lf b { color:#f5deb3; }
+    .reveal .land-facts .lf .hl { color:var(--accent); font-family:"JetBrains Mono",monospace; }
+    .reveal .land-facts .lf a { color:#aaa; }
+    /* land widget polish */
+    .reveal #land-widget { padding:1em 1.1em; }
+    .reveal #land-widget .whead { font-size:0.8em; color:#b9a77a; text-transform:uppercase; letter-spacing:0.1em; margin-bottom:0.5em; }
+    .reveal #land-widget .seglabel { font-size:0.66em; color:#8a8272; margin:0.35em 0 0.25em; font-family:"Inter",sans-serif; }
+    .reveal #land-widget .out .cap { font-size:0.5em; color:#8a8272; margin-top:0.15em; }
+    .reveal #land-widget .out.hero { background:rgba(212,163,115,0.14); border-color:var(--accent); }
+
+    /* ===== Hold-the-land cards ===== */
+    .reveal .hold-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:1em; max-width:1180px; margin:1em auto 0; }
+    .reveal .hold-card { background:rgba(245,222,179,0.04); border:1px solid #555; border-radius:10px; padding:0.9em 1em; text-align:left; font-family:"Inter",sans-serif; }
+    .reveal .hold-card .hi { width:44px;height:44px;margin-bottom:0.5em;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(212,163,115,0.12);border:1.5px solid var(--accent);font-size:1.2em; }
+    .reveal .hold-card .ht { font-weight:700; font-size:0.72em; color:#f5deb3; margin-bottom:0.15em; }
+    .reveal .hold-card .hsub { font-size:0.46em; color:var(--accent); font-family:"JetBrains Mono",monospace; margin-bottom:0.45em; }
+    .reveal .hold-card .hp { font-size:0.52em; line-height:1.45; color:#cdc6b8; }
+    .reveal .hold-card .hp .pro { color:#8FCBA3; } .reveal .hold-card .hp .con { color:#E89090; }
+
+    /* ===== Legal entity cards ===== */
+    .reveal .legal-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:0.8em; max-width:1240px; margin:0.8em auto 0; }
+    .reveal .lcard { background:rgba(245,222,179,0.04); border:1px solid #555; border-top:4px solid var(--accent); border-radius:8px; padding:0.7em 0.85em; text-align:left; font-family:"Inter",sans-serif; }
+    .reveal .lcard.star { border-top-color:#8FCBA3; background:rgba(45,90,61,0.10); }
+    .reveal .lcard.warn { border-top-color:#B85050; }
+    .reveal .lcard .lh { display:flex; align-items:baseline; justify-content:space-between; gap:0.4em; }
+    .reveal .lcard .lt { font-weight:700; font-size:0.66em; color:#f5deb3; }
+    .reveal .lcard .lstar { font-size:0.42em; color:#8FCBA3; letter-spacing:0.06em; white-space:nowrap; }
+    .reveal .lcard .ld { font-size:0.5em; color:#c9c2b4; line-height:1.35; margin:0.3em 0 0.4em; font-family:"Cormorant Garamond",serif; font-style:italic; }
+    .reveal .lcard .lrow { display:flex; justify-content:space-between; gap:0.5em; font-size:0.46em; padding:0.22em 0; border-top:1px solid rgba(212,163,115,0.12); }
+    .reveal .lcard .lrow .lk { color:#8a8272; } .reveal .lcard .lrow .lv { color:#e8dcc0; font-family:"JetBrains Mono",monospace; text-align:right; }
+    .reveal .lcard .lrow .lv.yes { color:#8FCBA3; } .reveal .lcard .lrow .lv.no { color:#E89090; }
+    .reveal .lcard .ltrade { margin-top:0.45em; padding-top:0.4em; border-top:1px solid rgba(212,163,115,0.14); font-size:0.44em; line-height:1.4; font-family:"Inter",sans-serif; }
+    .reveal .lcard .ltrade .p { color:#8FCBA3; } .reveal .lcard .ltrade .c { color:#E89090; }
+
+    /* ===== System detail cards (infrastructure) ===== */
+    .reveal .sys-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:0.7em 1.1em; max-width:1200px; margin:0.7em auto 0; text-align:left; }
+    .reveal .sys { background:rgba(245,222,179,0.03); border:1px solid #444; border-left:3px solid var(--accent); border-radius:6px; padding:0.55em 0.8em; }
+    .reveal .sys .sname { font-family:"Inter",sans-serif; font-weight:700; font-size:0.6em; color:#f5deb3; }
+    .reveal .sys .sname .cost { float:right; font-family:"JetBrains Mono",monospace; font-size:0.82em; color:var(--accent); font-weight:400; }
+    .reveal .sys .sbody { font-size:0.5em; line-height:1.42; color:#cdc6b8; margin-top:0.25em; font-family:"Inter",sans-serif; }
+    .reveal .sys .sbody b { color:#8FCBA3; font-weight:600; }
+
+    /* ===== OSE feasibility ===== */
+    .reveal .ose-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:0.8em; max-width:1220px; margin:0.7em auto 0; text-align:left; }
+    .reveal .ose-col { background:rgba(245,222,179,0.03); border:1px solid #555; border-radius:8px; padding:0.7em 0.85em; }
+    .reveal .ose-col.pro { border-top:4px solid #2D5A3D; }
+    .reveal .ose-col.con { border-top:4px solid #8B0000; }
+    .reveal .ose-col.verdict { border-top:4px solid var(--accent); background:rgba(212,163,115,0.06); }
+    .reveal .ose-col h4 { font-family:"Inter",sans-serif; font-size:0.58em; margin:0 0 0.45em; letter-spacing:0.04em; }
+    .reveal .ose-col ul { margin:0; padding-left:1em; }
+    .reveal .ose-col li { font-size:0.5em; line-height:1.4; margin-bottom:0.38em; color:#cdc6b8; }
+    .reveal .ose-col li b { color:#f5deb3; } .reveal .ose-col li .g { color:#8FCBA3; } .reveal .ose-col li .r { color:#E89090; }
+    .reveal .ose-stat { display:flex; gap:0.8em; max-width:1220px; margin:0.7em auto 0; }
+    .reveal .ose-stat .s { flex:1; text-align:center; background:rgba(0,0,0,0.25); border:1px solid #444; border-radius:6px; padding:0.5em; }
+    .reveal .ose-stat .s .n { font-family:"JetBrains Mono",monospace; color:var(--accent); font-size:0.72em; }
+    .reveal .ose-stat .s .k { font-size:0.4em; color:#b9a77a; text-transform:uppercase; letter-spacing:0.06em; margin-top:0.2em; }
+
+    /* ===== Responsive video embed ===== */
+    .reveal .video-wrap { position:relative; width:100%; padding-bottom:56.25%; height:0; border-radius:6px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.5); }
+    .reveal .video-wrap iframe { position:absolute; top:0; left:0; width:100%; height:100%; border:0; }
+
+    /* ===== Exercise tools on the calculator (shock deck + blind) ===== */
+    .reveal .calc-xbtn { background:transparent; border:1px solid #777; color:#ccc; border-radius:4px; padding:0.4em 0.8em; font-size:0.5em; font-family:"Inter",sans-serif; cursor:pointer; letter-spacing:0.04em; margin:0.15em 0.25em 0.15em 0; }
+    .reveal .calc-xbtn:hover { border-color:var(--accent); color:var(--accent); }
+    .reveal .calc-xbtn.danger { border-color:#8B0000; color:#E89090; }
+    .reveal .calc-xbtn.danger:hover { border-color:#E89090; }
+    .reveal #shock-card { margin-top:0.5em; border:1px solid #8B0000; border-radius:6px; padding:0.6em 0.8em; background:rgba(139,0,0,0.12); font-family:"Inter",sans-serif; }
+    .reveal #shock-card .sc-name { font-weight:700; color:#E89090; font-size:0.56em; letter-spacing:0.06em; }
+    .reveal #shock-card .sc-left { font-family:"JetBrains Mono",monospace; color:#8a8272; font-size:0.42em; float:right; }
+    .reveal #shock-card .sc-flavor { font-family:"Cormorant Garamond",serif; font-style:italic; color:#e8dcc0; font-size:0.58em; margin:0.25em 0; }
+    .reveal #shock-card .sc-effect { font-family:"JetBrains Mono",monospace; color:#f5deb3; font-size:0.46em; background:rgba(0,0,0,0.25); border-radius:4px; padding:0.3em 0.5em; }
+    .reveal #shock-card .sc-fact { font-size:0.4em; color:#8a8272; margin-top:0.3em; }
+    .reveal .calc-out.blind { filter: blur(16px); pointer-events:none; user-select:none; }
+    .reveal #blind-overlay { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; gap:0.7em; z-index:5; }
+    .reveal #blind-overlay .bo-lock { font-family:"Inter",sans-serif; color:#E0A878; font-size:0.62em; letter-spacing:0.08em; text-align:center; }
+    .reveal #blind-overlay .bo-reveal { background:var(--accent); color:#1a1a1a; border:none; border-radius:6px; padding:0.6em 1.5em; font-family:"Inter",sans-serif; font-weight:700; font-size:0.62em; letter-spacing:0.06em; cursor:pointer; }
+    .reveal #blind-overlay .bo-reveal:hover { background:#e6b988; }
+
+    /* ===== Exercise run-of-show flow ===== */
+    .reveal .ex-flow { max-width:1120px; margin:0.7em auto 0; text-align:left; display:flex; flex-direction:column; gap:0.4em; }
+    .reveal .ex-flow .exstep { display:flex; gap:0.7em; align-items:flex-start; background:rgba(245,222,179,0.03); border:1px solid #444; border-radius:6px; padding:0.45em 0.75em; font-family:"Inter",sans-serif; font-size:0.5em; line-height:1.42; color:#cdc6b8; }
+    .reveal .ex-flow .exstep .exn { flex:0 0 auto; width:1.9em; height:1.9em; border-radius:50%; background:rgba(212,163,115,0.18); border:1px solid var(--accent); color:var(--accent); font-family:"JetBrains Mono",monospace; display:flex; align-items:center; justify-content:center; font-size:0.9em; }
+    .reveal .ex-flow .exstep.twist .exn { background:rgba(139,0,0,0.2); border-color:#B85050; color:#E89090; }
+    .reveal .ex-flow .exstep b { color:#f5deb3; }
+    .reveal .ex-flow .exstep .mins { color:#8a8272; font-family:"JetBrains Mono",monospace; }
+    .reveal .ex-flow .exstep .t { flex:1; }
+
+    /* ===== Per-slide notes ===== */
+    .reveal .slide-note {
+      margin: 1.3em auto 0; max-width: 920px; text-align: left;
+      font-family: "Inter", sans-serif;
+    }
+    .reveal .slide-note label {
+      display: block; font-size: 0.4em; letter-spacing: 0.14em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 0.35em;
+    }
+    .reveal .slide-note textarea {
+      width: 100%; min-height: 2.4em; resize: vertical;
+      background: rgba(245, 222, 179, 0.04);
+      border: 1px dashed #5a5140; border-radius: 6px;
+      color: #f3ead3; font-family: "Inter", sans-serif; font-size: 0.5em;
+      padding: 0.6em 0.8em; line-height: 1.45; box-sizing: border-box;
+    }
+    .reveal .slide-note textarea:focus {
+      border-style: solid; border-color: var(--accent); outline: none;
+      background: rgba(212, 163, 115, 0.08);
+    }
+    .reveal .slide-note textarea::placeholder { color: #6f6a5c; font-style: italic; }
+
+    /* ===== Notes export slide ===== */
+    .reveal .notes-btn {
+      background: var(--accent); color: #1a1a1a; border: none;
+      padding: 0.7em 1.5em; font-size: 0.5em; font-family: "Inter", sans-serif;
+      font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+      border-radius: 5px; cursor: pointer; margin: 0.2em;
+    }
+    .reveal .notes-btn:hover { background: #e6b988; }
+    .reveal .notes-btn.secondary { background: transparent; border: 1px solid #777; color: #ccc; }
+    .reveal .notes-btn.secondary:hover { border-color: var(--accent); color: var(--accent); }
+    .reveal .notes-preview {
+      max-width: 920px; margin: 1.1em auto 0; text-align: left;
+      background: rgba(0, 0, 0, 0.28); border: 1px solid #444; border-radius: 6px;
+      padding: 0.8em 1em; font-family: "JetBrains Mono", monospace;
+      font-size: 0.42em; line-height: 1.55; color: #ddd;
+      white-space: pre-wrap; max-height: 320px; overflow-y: auto;
+    }
+
+    @media print {
+      .big-nav { display: none !important; }
+      .reveal .slide-note textarea { border-style: solid; }
+    }
+    .reveal.print-pdf .big-nav { display: none !important; }
+  </style>
+</head>
+<body>
+
+<div class="reveal">
+  <div class="slides">
+
+  <!-- ============================================================ -->
+  <!-- BLOCK 0 — FRAME -->
+  <!-- ============================================================ -->
+
+  <section class="title-slide">
+    <span class="chip chip-frame">Session 5</span>
+    <h1 style="margin-top:0.3em;">Is This Actually Possible?</h1>
+    <p class="subtitle">A Feasibility Deep-Dive</p>
+    <p class="small" style="margin-top:0.6em;">What it really takes — land, equipment, infrastructure, legal entity.<br/>And the economics that make sharing pay: children, housing, food, healthcare, pensions.</p>
+    <p class="tiny">Design an Agrarian Industrial Commune · The Convent · Greenpoint, Brooklyn</p>
+    <div style="display: flex; flex-direction: column; align-items: center; margin-top: 1.2em; gap: 0.4em;">
+      <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&amp;margin=8&amp;data=https%3A%2F%2Fronturetzky.github.io%2Fsession5-feasibility%2F" alt="QR code to deck URL" style="width: 150px; height: 150px; background: white; padding: 8px; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.4);" />
+      <p class="tiny" style="margin: 0;">Scan to open these slides on your phone</p>
+      <p class="tiny" style="margin: 0; color: var(--accent);">ronturetzky.github.io/session5-feasibility</p>
+    </div>
+    <aside class="notes">Session 5. We've scored the theories; now the hard question — can any of it actually be built? Tonight is about turning conviction into a spreadsheet you can argue with.</aside>
+  </section>
+
+  <section>
+    <h2>Tonight in one sentence</h2>
+    <p class="lede" style="font-size: 1.25em; line-height: 1.5; margin-top: 1em;">Can you actually afford the commune you want?</p>
+    <p class="small" style="margin-top: 1.2em;">We'll look at what you must buy, what sharing saves, and whether the numbers close.</p>
+    <aside class="notes">The reframe: feelings got us this far; tonight we stress-test. The deliverable is a framework, and a calculator you can take home.</aside>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- BLOCK 1 — THE HARD INPUTS -->
+  <!-- ============================================================ -->
+
+  <!-- Input 1: LAND (interactive) -->
+  <section id="land-slide">
+    <span class="chip chip-input">Hard input 1 of 4 · Land</span>
+    <h2 style="margin-top:0.3em;">How much land do you actually need?</h2>
+    <div class="land-cols">
+      <div class="mini" id="land-widget"><!-- injected by JS --></div>
+      <div class="land-facts">
+        <div class="lf" id="land-diet-explain" style="border-left-color:#8FCBA3;"><!-- set by JS: explains the selected diet --></div>
+        <div class="lf"><b>💰 Price is regional.</b> US farmland averages <span class="hl">$4,350/ac</span> (USDA 2025) — Corn Belt ~$8,250, Mountain West ~$1,660. Renting cropland ≈ <span class="hl">$161/ac/yr</span>.</div>
+        <div class="lf warn"><b>⚠️ The hidden gate — zoning.</b> <em>Belle Terre</em> (1974) upheld capping <b>2 unrelated adults</b> per dwelling; <em>Moore</em> protects only blood-related families — so unrelated adults have the weakest protection.</div>
+        <div class="lf" style="border-left-color:#555;">Sources: <a href="https://www.ers.usda.gov/topics/farm-economy/land-use-land-value-tenure/farmland-value">USDA ERS</a> · <a href="https://www.smallfootprintfamily.com/how-much-land-is-needed-to-be-self-sufficient">land / person</a> · <a href="https://en.wikipedia.org/wiki/Village_of_Belle_Terre_v._Boraas">Belle Terre</a></div>
+      </div>
+    </div>
+    <aside class="notes">Interactive: drive diet + headcount + market to see acreage and cost. Land is two problems — price and permission. Zoning kills more communes than money.</aside>
+  </section>
+
+  <!-- Input 2: EQUIPMENT -->
+  <section>
+    <span class="chip chip-input">Hard input 2 of 4 · Equipment</span>
+    <h2 style="margin-top:0.3em;">The bare-minimum kit — start lean</h2>
+    <p class="small">Every small-farm source says the same thing: <strong style="color:var(--accent);">buy used, borrow the expensive stuff, let income — not ambition — drive purchases.</strong> Over-capitalizing on machinery is the classic way to sink a new farm.</p>
+    <p class="tiny" style="text-align:center; margin:0.6em 0 0; color:var(--accent); letter-spacing:0.1em; text-transform:uppercase;">Buy roughly in this order →</p>
+    <div class="buyflow">
+      <div class="step"><div class="n">1</div><div class="em">🌱</div><div class="t">Hand tools &amp; seeds</div><div class="c">$2–5k</div></div>
+      <div class="step"><div class="n">2</div><div class="em">💧</div><div class="t">Water &amp; irrigation</div><div class="c">$2k+</div></div>
+      <div class="step"><div class="n">3</div><div class="em">🍳</div><div class="t">Kitchen &amp; cold storage</div><div class="c">$6–12k</div></div>
+      <div class="step"><div class="n">4</div><div class="em">🔧</div><div class="t">Repair shop / welder</div><div class="c">$1–3k</div></div>
+      <div class="step"><div class="n">5</div><div class="em">🚚</div><div class="t">Used truck + trailer</div><div class="c">$7–15k</div></div>
+      <div class="step later"><div class="n">6</div><div class="em">🚜</div><div class="t">Tractor — only later</div><div class="c">$25k+</div></div>
+    </div>
+    <div class="twocol" style="max-width:1180px; margin:0.7em auto 0; font-size:0.62em; gap:1.2em;">
+      <div style="background:rgba(45,90,61,0.08); border:1px solid #3a4a3a; border-top:4px solid #2D5A3D; border-radius:8px; padding:0.75em 1em;">
+        <div style="font-family:'Inter',sans-serif; font-weight:700; color:#8FCBA3; font-size:0.82em; letter-spacing:0.04em; margin-bottom:0.3em;">🟢 TIER 1 · bare minimum, year one</div>
+        <ul style="margin:0; padding-left:1.05em; line-height:1.45;">
+          <li>🌱 <strong>Cultivation:</strong> hand tools + a <strong>used walk-behind (BCS) tractor</strong> — $1.5–5k. No tractor needed under ~3 intensively-cropped acres.</li>
+          <li>💧 <strong>Water:</strong> pump, drip tape, storage tanks — ~$2k (+ $3–15k if you must drill a well).</li>
+          <li>🍳 <strong>Food:</strong> used commercial kitchen + DIY CoolBot walk-in + canning — $6–12k.</li>
+          <li>🔧 <strong>Shop:</strong> MIG welder, grinder, drills, chainsaw, hand tools — $1–3k.</li>
+          <li>🚚 <strong>Power / transport:</strong> a generator ~$1k · one used pickup + utility trailer $7–15k.</li>
+        </ul>
+      </div>
+      <div style="background:rgba(181,101,29,0.07); border:1px solid #5a4a3a; border-top:4px solid #B5651D; border-radius:8px; padding:0.75em 1em;">
+        <div style="font-family:'Inter',sans-serif; font-weight:700; color:#E0A878; font-size:0.82em; letter-spacing:0.04em; margin-bottom:0.3em;">🟠 TIER 2 · add only as income allows</div>
+        <ul style="margin:0; padding-left:1.05em; line-height:1.45;">
+          <li>🚜 <strong>Compact tractor + implements</strong> — ~$25–27k new (used far less). For hauling &amp; big acreage, not the garden.</li>
+          <li>☀️ Full off-grid solar array — $12–20k+.</li>
+          <li>❄️ Freeze dryer, pre-built walk-in cooler, standby generator.</li>
+          <li>🐄 Livestock / dump trailer, UTV side-by-side.</li>
+          <li>🏭 <strong>Income-trade gear</strong> — defer until the trade is chosen and revenue funds it.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="ose-stat">
+      <div class="s"><div class="n">~$7,000</div><div class="k">Curtis Stone — profitable start, all used</div></div>
+      <div class="s"><div class="n">~$39,000</div><div class="k">Fortier — 1.5-ac full income, NO tractor</div></div>
+      <div class="s"><div class="n">$25–110k</div><div class="k">whole-community Tier-1 range</div></div>
+    </div>
+    <p class="tiny" style="text-align:center; margin-top:0.5em;"><strong style="color:#8FCBA3;">Communal edge:</strong> one pooled $20k used tractor serves forty households as easily as four — shared capital goods are the biggest "communal discount" after housing.</p>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://attra.ncat.org/publication/market-gardening-a-start-up-guide-2/">ATTRA market-garden guide</a> · <a href="https://permacultureapprentice.com/how-to-make-a-living-from-a-1-5-acre-market-garden/">Fortier</a> · <a href="https://civileats.com/2016/02/29/how-urban-farmers-curtis-stone-earns-75000-on-15000-square-feet/">Curtis Stone</a> · <a href="https://www.ers.usda.gov/topics/farm-economy/farm-sector-income-finances/assets-debt-and-wealth">USDA ERS farm assets/debt</a></p>
+    <aside class="notes">Bare-minimum research: start lean, buy used. Fortier runs a full-income 1.5-acre garden on ~$39k with NO tractor; Curtis Stone started profitably on ~$7k used. Tractor threshold ~3 acres. Over-capitalizing on machinery is the #1 financial killer (USDA farm debt $624.7B in 2026).</aside>
+  </section>
+
+  <!-- Input 2b: OPEN SOURCE ECOLOGY feasibility -->
+  <section>
+    <span class="chip chip-caution">Open Source Ecology · 1 of 3</span>
+    <h2 style="margin-top:0.3em;">Could you build it yourself? The Open Source Ecology question</h2>
+    <p class="small"><a href="https://www.opensourceecology.org/" style="color:var(--accent);">Open Source Ecology</a> (Marcin Jakubowski, 2003) publishes free blueprints for the <strong>Global Village Construction Set</strong> — "50 machines to build a civilization," from a tractor to a brick press. The dream: build your own gear at a fraction of commercial cost. The reality is more sobering.</p>
+    <div class="ose-stat">
+      <div class="s"><div class="n">~4 of 50</div><div class="k">machines at product-release stage</div></div>
+      <div class="s"><div class="n">"8× cheaper"</div><div class="k">OSE's claim (materials only)</div></div>
+      <div class="s"><div class="n">2028</div><div class="k">latest target for a complete set</div></div>
+      <div class="s"><div class="n">2025</div><div class="k">first independent tractor replication</div></div>
+    </div>
+    <div class="ose-grid">
+      <div class="ose-col pro">
+        <h4 style="color:#8FCBA3;">✓ Where it can pay</h4>
+        <ul>
+          <li><b>CEB brick press</b> — the most-replicated machine; ~<span class="g">$5k materials</span> (OSE sells one finished ~$10k). Genuine if you're building with earth.</li>
+          <li><b>3D printer, Power Cube</b> (~$4k) — mature enough to build.</li>
+          <li>Real <b>right-to-repair</b> value: no John Deere DRM, fully modular, you can fix it.</li>
+        </ul>
+      </div>
+      <div class="ose-col con">
+        <h4 style="color:#E89090;">✗ The hidden costs</h4>
+        <ul>
+          <li>Headline prices are <b>materials only</b> — exclude a <span class="r">welding/machine shop (~$2k+ tools)</span> and <b>hundreds of build-hours</b> (OSE values labor at ~$100/hr).</li>
+          <li>Real skill floor: an <b>experienced fabricator</b> (MIG welding, plasma, hydraulics) — not a novice.</li>
+          <li><span class="r">Substandard parts &amp; missing failure docs</span> (P2P critique); "1-day builds" are demo events with pre-cut parts + 12 crew.</li>
+          <li>The <b>$120k "commercial tractor"</b> comparison is inflated — a used compact tractor is a fraction of that.</li>
+        </ul>
+      </div>
+      <div class="ose-col verdict">
+        <h4 style="color:var(--accent);">◆ Verdict for a 2026 commune</h4>
+        <ul>
+          <li>Practitioner consensus: for gear you need <b>now</b>, <b>buy used commercial</b> — cheaper, safer, more reliable, locally repairable.</li>
+          <li>OSE makes sense as <b>inspiration</b>, for a couple of proven machines (CEB press), or if right-to-repair is a core value <em>and</em> you have a skilled fabricator + shop + time.</li>
+          <li>Not a turnkey way to outfit a farm. The distributed "village kit" vision <b>hasn't materialized</b>.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://www.technologyreview.com/2025/10/16/1125146/civilization-start-kit-open-source-essential-machines/">MIT Tech Review (2025)</a> · <a href="https://www.newyorker.com/magazine/2013/12/23/the-civilization-kit">New Yorker (2013)</a> · <a href="https://blog.p2pfoundation.net/a-makerhacker-communitys-critique-of-open-source-ecology/">P2P Foundation critique</a> · <a href="https://wiki.opensourceecology.org/wiki/GVCS_State_of_Completion">OSE GVCS status</a></p>
+    <aside class="notes">Honest OSE assessment: ~4 of 50 machines production-ready, target slipped to 2028, first independent LifeTrac replication only in 2025. Cost claims are materials-only and omit shop + hundreds of labor-hours. Practitioner consensus (HN farmers/mechanics): buy used commercial instead. CEB press is the real exception. OSE pivoted to the Seed Eco-Home housing product.</aside>
+  </section>
+
+  <!-- Input 2b-video: OSE TED talk + robotics optimism -->
+  <section>
+    <span class="chip chip-caution">Open Source Ecology · the vision</span>
+    <h2 style="margin-top:0.2em;">Watch the pitch — then the 2026 tailwind</h2>
+    <div class="twocol" style="max-width:1200px; margin:0.6em auto 0; gap:1.4em; align-items:start;">
+      <div>
+        <div class="video-wrap">
+          <iframe src="https://embed.ted.com/talks/marcin_jakubowski_open_sourced_blueprints_for_civilization" scrolling="no" allowfullscreen></iframe>
+        </div>
+        <p class="tiny" style="margin-top:0.4em;">Marcin Jakubowski, <em>"Open-sourced blueprints for civilization"</em> (TED 2011, ~2M views). If the embed is blocked, <a href="https://www.ted.com/talks/marcin_jakubowski_open_sourced_blueprints_for_civilization">open it on TED.com</a>.</p>
+      </div>
+      <div>
+        <div style="background:rgba(45,90,61,0.10); border:1px solid #3a4a3a; border-top:4px solid #2D5A3D; border-radius:8px; padding:0.8em 1em; font-size:0.6em; line-height:1.5;">
+          <div style="font-family:'Inter',sans-serif; font-weight:700; color:#8FCBA3; font-size:0.9em; margin-bottom:0.3em;">🤖 The optimistic case: it's not 2011 anymore</div>
+          The talk's biggest gap — <em>"you still need a skilled fabricator and 100+ build-hours"</em> — is exactly what the last few years of automation are eroding:
+          <ul style="margin:0.4em 0 0; padding-left:1.1em;">
+            <li><b>Fabrication got democratized:</b> cheap CNC plasma/torch tables, desktop CAD, and <b>LLM design copilots</b> shrink the skill floor OSE assumed.</li>
+            <li><b>Farm robots are real now:</b> autonomous laser weeders (Carbon Robotics), robotic milkers, and small ag rovers do the tedious labor a commune used to need bodies for.</li>
+            <li><b>Off-grid collapsed in price:</b> solar + LiFePO₄ batteries are a fraction of their 2011 cost.</li>
+            <li><b>3D-printed housing</b> (ICON) and open-hardware communities (Precious Plastic, Farm Hack) are maturing the whole ecosystem.</li>
+            <li><b>General-purpose &amp; humanoid robots</b> (the 2025–26 wave) could eventually automate the very build-labor that makes OSE's math hand-wavy today.</li>
+          </ul>
+          <div style="margin-top:0.5em; color:#e8dcc0; font-style:italic; font-family:'Cormorant Garamond',serif; font-size:1.05em;">The vision may be more feasible in 2026 than when he pitched it — the missing ingredient was never the blueprints, it was cheap skilled labor. Automation is the tailwind.</div>
+        </div>
+      </div>
+    </div>
+    <aside class="notes">Embed the 2011 TED talk (the origin pitch), then reframe optimistically: the skilled-labor / build-hours barrier that undercuts OSE's cost claims is exactly what cheap CNC, LLM design tools, farm robotics, cheap solar/batteries, 3D-printed housing, and the coming humanoid-robot wave are eroding. Honest but hopeful — the blueprints were never the bottleneck; skilled labor was.</aside>
+  </section>
+
+  <!-- Input 2c: OSE — how you'd actually do it -->
+  <section>
+    <span class="chip chip-caution">Open Source Ecology · 2 of 3</span>
+    <h2 style="margin-top:0.3em;">So how would you actually do it?</h2>
+    <p class="small">OSE gives you the blueprints for free. Turning a blueprint into a <em>working machine</em> takes one of three paths — plus a real workshop.</p>
+    <div class="ose-grid">
+      <div class="ose-col" style="border-top:4px solid #2D5A3D;">
+        <h4 style="color:#8FCBA3;">📂 What's free</h4>
+        <ul>
+          <li><b>CAD blueprints</b> (FreeCAD 3D models + drawings)</li>
+          <li><b>Wiki build guides</b> + <b>Dozuki</b> step-by-step (photo per step)</li>
+          <li><b>Bills of materials</b> — exact parts lists</li>
+          <li><b>YouTube build videos</b></li>
+          <li class="g">"You never have to buy anything from OSE." <span style="color:#8a8272;">(But critics note many plan links are stubs/incomplete.)</span></li>
+        </ul>
+      </div>
+      <div class="ose-col" style="border-top:4px solid var(--accent);">
+        <h4 style="color:var(--accent);">🛠️ Three ways to get a machine</h4>
+        <ul>
+          <li><b>1 · Build from plans</b> — cheapest on paper; needs a shop &amp; skill.</li>
+          <li><b>2 · Buy finished / kit from OSE</b> — email them; e.g. CEB press <b>$10k</b> FOB Kansas City, ~8-wk lead.</li>
+          <li><b>3 · Paid workshop</b> — CEB press <b>$300–420</b> (3-day) · 14-day crash course <b>$2,100–2,450</b> · 4-yr apprenticeship (work-study).</li>
+        </ul>
+      </div>
+      <div class="ose-col con">
+        <h4 style="color:#E89090;">⚠️ What you really need</h4>
+        <ul>
+          <li>A <b>welding/fab shop</b> + someone who can actually <span class="r">MIG weld</span>.</li>
+          <li>A <b>CNC plasma/torch table</b> — the famed "1-day build" only works with <span class="r">pre-cut parts + a ~12-person crew</span>.</li>
+          <li><b>$3–5k materials</b> per machine + a <b>Power Cube</b> to power the press/tractor/sawmill.</li>
+          <li>Solo, expect <span class="r">100+ build-hours</span>, not a weekend.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="takeaway">Beginner move: <strong>build the CEB press</strong> (earth-block housing — the one machine where DIY genuinely wins), maybe a 3D printer, and <strong>buy everything else used</strong>. Treat OSE as a housing + training resource, not a "build all 50 machines" plan.</div>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://wiki.opensourceecology.org/wiki/Basic_Workshop_Cost">OSE workshop cost</a> · <a href="https://www.opensourceecology.org/cebpress-workshop/">CEB workshop</a> · <a href="https://www.opensourceecology.org/workshops-and-programs/">OSE programs</a> · <a href="https://www.technologyreview.com/2025/10/16/1125146/civilization-start-kit-open-source-essential-machines/">MIT Tech Review</a></p>
+    <aside class="notes">Dumbed-down pathway: free blueprints → three ways to get a machine (build/buy/workshop) → real prerequisites (shop, welder, CNC table, Power Cube, 100+ hrs). Starter rec: build the CEB press, buy the rest used.</aside>
+  </section>
+
+  <!-- Input 2d: OSE — material cost per machine -->
+  <section>
+    <span class="chip chip-caution">Open Source Ecology · 3 of 3</span>
+    <h2 style="margin-top:0.2em;">Material cost per machine — DIY vs. commercial</h2>
+    <p class="small">OSE's headline prices are <strong style="color:#E89090;">materials only</strong> — they exclude the shop, the skilled labor, and hundreds of build-hours. With that caveat, the published bills of materials:</p>
+    <table style="font-size:0.52em; max-width:1080px;">
+      <thead>
+        <tr><th>Machine</th><th>DIY materials</th><th>Commercial equiv.</th><th>Note</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>CEB Press "Liberator"</strong></td><td>~$5,000</td><td>~$25,000</td><td>flagship; OSE sells finished ~$10k</td></tr>
+        <tr><td><strong>LifeTrac tractor</strong></td><td>~$4–12k</td><td>~$120k <span style="color:#8a8272;">(new)</span></td><td>durability heavily criticized</td></tr>
+        <tr><td><strong>Power Cube</strong></td><td>~$2–2.6k</td><td>~$18k</td><td>powers press / tractor / sawmill</td></tr>
+        <tr><td><strong>Soil Pulverizer</strong></td><td>~$1,100</td><td>&gt;$20k</td><td>OSE claims "100× reduction"</td></tr>
+        <tr><td><strong>Sawmill</strong></td><td>~$8k <span style="color:#8a8272;">(target &lt;$2k)</span></td><td>~$34k</td><td>target not yet achieved</td></tr>
+        <tr><td><strong>CNC Torch Table</strong></td><td>~$0.8–2.5k</td><td>~$10–12k</td><td>the "enabling" machine</td></tr>
+        <tr><td><strong>Ironworker</strong></td><td>~$1,600</td><td>~$21k</td><td>shears/punches 1″ steel</td></tr>
+        <tr><td><strong>3D Printer (D3D)</strong></td><td>~$200–600</td><td>—</td><td>sold as kits $699–899</td></tr>
+        <tr><td><strong>Backhoe</strong> (attach.)</td><td>~$4,500</td><td>&gt;$100k</td><td>needs the LifeTrac</td></tr>
+        <tr><td><strong>Seed Eco-Home</strong> 🏠</td><td>~$40–50k</td><td>—</td><td>materials only — excl. land, labor, permits</td></tr>
+      </tbody>
+    </table>
+    <div class="takeaway">And the <strong>shop to build them</strong>: ~<strong>$14,100</strong> OSE-built vs ~$77,400 off-the-shelf. Add a skilled welder + 100+ build-hours per machine — the labor the sticker prices quietly ignore. Every "commercial equivalent" here is OSE's own comparison.</div>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://wiki.opensourceecology.org/wiki/CEB_Press">OSE CEB Press</a> · <a href="https://wiki.opensourceecology.org/wiki/Basic_Workshop_Cost">Basic Workshop Cost</a> · <a href="https://www.technologyreview.com/2025/10/16/1125146/civilization-start-kit-open-source-essential-machines/">MIT Tech Review (2025)</a> · <a href="https://www.popsci.com/diy/article/2013-03/tractor-apocalypse/">PopSci</a></p>
+    <aside class="notes">Per-machine BOM table with the materials-only caveat. Power Cube corrected to ~$2-2.6k (not $4k). Workshop $14,100 vs $77,400. All commercial equivalents are OSE's own claims, largely uncorroborated.</aside>
+  </section>
+
+  <!-- Alternative construction: earthships etc -->
+  <section>
+    <span class="chip chip-input">Housing · the cheap-build lever</span>
+    <h2 style="margin-top:0.2em;">Earthships &amp; natural building — the housing hack</h2>
+    <p class="small">Housing is <strong style="color:var(--accent);">~68% of the capital stack</strong>. The biggest lever isn't a bigger mortgage — it's building cheap, off-grid, and DIY with earth and reclaimed materials.</p>
+    <div class="twocol" style="max-width:1200px; margin:0.6em auto 0; gap:1.3em; align-items:start;">
+      <div style="background:rgba(45,90,61,0.10); border:1px solid #3a4a3a; border-top:4px solid #2D5A3D; border-radius:8px; padding:0.8em 1em; font-size:0.6em; line-height:1.5;">
+        <div style="font-family:'Inter',sans-serif; font-weight:700; color:#8FCBA3; font-size:1em; margin-bottom:0.3em;">🌍 The Earthship</div>
+        <em>Michael Reynolds, Taos NM — 50+ years.</em> Walls of earth-packed tires + bottles &amp; cans; passive-solar thermal mass. It <b>catches its own rainwater, makes its own solar power, treats its own sewage, and grows food indoors</b> — the whole off-grid utility stack baked into the building itself.
+        <div style="margin-top:0.5em; border-top:1px dashed #3a4a3a; padding-top:0.4em; font-family:'JetBrains Mono',monospace; font-size:0.85em; color:var(--accent);">
+          Pro-built $300–400/sqft ($450k–1M turnkey)<br/>
+          "Refuge" 1,200 sqft ≈ $200–275k<br/>
+          DIY w/ reclaimed materials ≈ $150/sqft or less
+        </div>
+      </div>
+      <div>
+        <div style="font-family:'Inter',sans-serif; font-weight:700; color:#E0A878; font-size:0.6em; letter-spacing:0.04em; margin-bottom:0.35em;">🧱 OTHER LOW-COST / NATURAL METHODS</div>
+        <div class="sys-grid" style="margin-top:0; grid-template-columns:1fr 1fr; gap:0.5em;">
+          <div class="sys"><div class="sname">🌾 Straw bale <span class="cost">$30–60/sqft</span></div><div class="sbody">Wall system <b>50–70% cheaper</b> than conventional; superb insulation.</div></div>
+          <div class="sys"><div class="sname">🟫 Cob / adobe <span class="cost">~$150–250/sqft</span></div><div class="sbody">Earth + straw; dirt-cheap materials, very <b>labor-heavy</b>, sculptural.</div></div>
+          <div class="sys"><div class="sname">🧱 Rammed earth / CEB <span class="cost">thermal mass</span></div><div class="sbody">Durable earthen walls — the <b>OSE brick press</b> shows up again here.</div></div>
+          <div class="sys"><div class="sname">🌱 Hempcrete <span class="cost">carbon-negative</span></div><div class="sbody">Insulating infill on a light frame; grows back every season.</div></div>
+          <div class="sys"><div class="sname">📦 Container / cordwood <span class="cost">reclaimed</span></div><div class="sbody">Fast, modular, built from what's already lying around.</div></div>
+          <div class="sys"><div class="sname">🖨️ 3D-printed concrete <span class="cost">ICON</span></div><div class="sbody">The fast, scaling frontier — a wall shell in ~a day.</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="takeaway">The common thread: swap cash for <strong>sweat equity + local/reclaimed materials + off-grid systems</strong>. A DIY natural build can cut <strong>50–70%</strong> off conventional — the single biggest way to close the capital gap. <em>Caveats: labor-heavy, and some methods fight local building codes.</em></div>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://earthship.com/build/">Earthship Biotecture</a> · <a href="https://greenlivingmag.com/earthship-homes-what-they-are-what-they-cost-and-whether-theyre-worth-it/">Green Living Mag</a> · <a href="https://www.thiscobhouse.com/">This Cob House</a> · <a href="https://en.wikipedia.org/wiki/Earthship">Earthship (Wikipedia)</a></p>
+    <aside class="notes">Alternative-construction slide (user requested after OSE machine costs). Earthships as the hero (Reynolds/Taos, off-grid utility stack in the building; DIY ~$150/sqft) + a grid of natural/low-cost methods (straw bale 50-70% cheaper, cob, rammed earth/CEB ties back to OSE, hempcrete, containers, 3D-print). Point: housing is 68% of capital, so DIY natural building is the biggest cost lever; caveat labor + codes.</aside>
+  </section>
+
+  <!-- Input 3: INFRASTRUCTURE -->
+  <section>
+    <span class="chip chip-input">Hard input 3 of 4 · Infrastructure</span>
+    <h2 style="margin-top:0.3em;">Six systems that make land habitable</h2>
+    <p class="small"><strong style="color:var(--accent);">The pivotal number:</strong> a power-line extension costs <strong>$40–80k / mile</strong>. More than ~1 mile from the grid, off-grid solar wins — this one figure decides your whole energy strategy.</p>
+    <div class="sys-grid">
+      <div class="sys">
+        <div class="sname">💧 Water <span class="cost">$5.5–9k well</span></div>
+        <div class="sbody"><b>What:</b> a drilled well, or rainwater catchment + storage. <b>Setup:</b> driller bores 100–400 ft, sets a submersible pump + pressure tank. <b>Maintain:</b> test water yearly; pumps last ~10–15 yr.</div>
+      </div>
+      <div class="sys">
+        <div class="sname">🚽 Waste <span class="cost">$0.9–12k</span></div>
+        <div class="sbody"><b>What:</b> a septic tank + leach field ($3–12k), or composting toilets ($900–4k). <b>Setup:</b> perc test, then excavate. <b>Maintain:</b> pump septic every 3–5 yr; compost toilets need carbon + emptying.</div>
+      </div>
+      <div class="sys">
+        <div class="sname">⚡ Power <span class="cost">$10–30k</span></div>
+        <div class="sbody"><b>What:</b> off-grid solar (panels + battery bank + inverter) or a grid tie. <b>Setup:</b> array, charge controller, LiFePO₄ bank, inverter. <b>Maintain:</b> rinse panels; batteries ~10 yr.</div>
+      </div>
+      <div class="sys">
+        <div class="sname">🔥 Heating <span class="cost">$2–6.5k</span></div>
+        <div class="sbody"><b>What:</b> a wood stove (cheap if you have trees) or a heat-pump mini-split. <b>Setup:</b> flue or refrigerant lineset. <b>Maintain:</b> sweep the chimney yearly / clean filters.</div>
+      </div>
+      <div class="sys">
+        <div class="sname">🏠 Shelter <span class="cost">the big one</span></div>
+        <div class="sbody"><b>What:</b> private dwellings + a shared common house. <b>Setup:</b> the dominant capital line — build or renovate (this is where most of the budget goes). <b>Maintain:</b> ongoing repairs.</div>
+      </div>
+      <div class="sys">
+        <div class="sname">📡 Connectivity <span class="cost">$349 + $55/mo</span></div>
+        <div class="sbody"><b>What:</b> Starlink satellite (or 5G fixed-wireless). <b>Setup:</b> mount the dish, plug in — ~15 min. <b>Maintain:</b> none. Rural internet is now a solved problem.</div>
+      </div>
+    </div>
+    <p class="tiny" style="text-align:center; margin-top:0.4em;">Full raw-land-to-habitable off-grid homestead: <strong>$50–150k+</strong> (budget ~50% contingency). A well, a septic field, a solar array barely rise with headcount — so cost <em>per person falls as you grow.</em></p>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://www.homeadvisor.com/cost/landscape/drill-a-well/">HomeAdvisor (well/septic)</a> · <a href="https://homeguide.com/costs/cost-to-run-power">HomeGuide (grid extension)</a> · <a href="https://www.energysage.com/energy-storage/how-much-do-batteries-cost/">EnergySage (solar)</a> · <a href="https://www.satelliteinternet.com/providers/starlink/">Starlink</a></p>
+    <aside class="notes">Each system explained: what it is, how you set it up, how you maintain it. Infrastructure is mostly fixed cost — the mechanical reason economies of scale exist. Grid-extension ($40-80k/mile) is why remote communities go off-grid.</aside>
+  </section>
+
+  <!-- Legal entity cards -->
+  <section>
+    <span class="chip chip-input">Hard input 4 of 4 · Legal entity</span>
+    <h2 style="margin-top:0.2em;">Six containers — what each costs &amp; affords</h2>
+    <div class="legal-grid">
+      <div class="lcard">
+        <div class="lh"><span class="lt">LLC</span><span class="lstar">the workhorse</span></div>
+        <div class="ld">Members own %-shares of land + assets; run by an operating agreement.</div>
+        <div class="lrow"><span class="lk">Set up</span><span class="lv">$50–few hundred</span></div>
+        <div class="lrow"><span class="lk">Annual</span><span class="lv">report + up to $800 (CA)</span></div>
+        <div class="lrow"><span class="lk">To change</span><span class="lv">amend op. agreement</span></div>
+        <div class="lrow"><span class="lk">Income-share</span><span class="lv">optional</span></div>
+        <div class="lrow"><span class="lk">Tax</span><span class="lv">pass-through</span></div>
+        <div class="ltrade"><span class="p">✓ simple, flexible, cheap.</span> <span class="c">✗ self-employment tax; shares hard to transfer.</span></div>
+      </div>
+      <div class="lcard">
+        <div class="lh"><span class="lt">Housing co-op</span><span class="lstar">ltd-equity</span></div>
+        <div class="ld">A corp owns the building; members buy a share, 1 household = 1 vote.</div>
+        <div class="lrow"><span class="lk">Set up</span><span class="lv">moderate–high</span></div>
+        <div class="lrow"><span class="lk">Annual</span><span class="lv">corp filing + mortgage</span></div>
+        <div class="lrow"><span class="lk">To change</span><span class="lv">amend bylaws (vote)</span></div>
+        <div class="lrow"><span class="lk">Income-share</span><span class="lv no">no (housing only)</span></div>
+        <div class="lrow"><span class="lk">Tax</span><span class="lv">co-op corp</span></div>
+        <div class="ltrade"><span class="p">✓ resident-owned, stays affordable.</span> <span class="c">✗ banks unfamiliar → harder to finance.</span></div>
+      </div>
+      <div class="lcard">
+        <div class="lh"><span class="lt">501(c)(3)</span><span class="lstar">education / land</span></div>
+        <div class="ld">A charity owns shared assets; can take tax-deductible gifts.</div>
+        <div class="lrow"><span class="lk">Set up</span><span class="lv">$275–600 + legal</span></div>
+        <div class="lrow"><span class="lk">Annual</span><span class="lv">Form 990</span></div>
+        <div class="lrow"><span class="lk">To change</span><span class="lv">bylaws + IRS</span></div>
+        <div class="lrow"><span class="lk">Income-share</span><span class="lv no">no (inurement bar)</span></div>
+        <div class="lrow"><span class="lk">Tax</span><span class="lv">exempt; owes UBIT</span></div>
+        <div class="ltrade"><span class="p">✓ deductible donations &amp; grants.</span> <span class="c">✗ can't be member housing; high turnover.</span></div>
+      </div>
+      <div class="lcard star">
+        <div class="lh"><span class="lt">501(d)</span><span class="lstar">★ built for communes</span></div>
+        <div class="ld">A "common treasury" owns everything; net income split pro-rata to members as a dividend.</div>
+        <div class="lrow"><span class="lk">Set up</span><span class="lv">$600 + legal</span></div>
+        <div class="lrow"><span class="lk">Annual</span><span class="lv">one return (1065 + K-1)</span></div>
+        <div class="lrow"><span class="lk">To change</span><span class="lv">keep apostolic status</span></div>
+        <div class="lrow"><span class="lk">Income-share</span><span class="lv yes">Yes — the point</span></div>
+        <div class="lrow"><span class="lk">Tax</span><span class="lv yes">no corp tax; any biz free</span></div>
+        <div class="ltrade"><span class="p">✓ one return, any business tax-free.</span> <span class="c">✗ must be genuinely apostolic; no individual title.</span></div>
+      </div>
+      <div class="lcard">
+        <div class="lh"><span class="lt">Community Land Trust</span><span class="lstar">de-speculate</span></div>
+        <div class="ld">A nonprofit owns the land forever; members hold a 99-yr ground lease.</div>
+        <div class="lrow"><span class="lk">Set up</span><span class="lv">high (nonprofit)</span></div>
+        <div class="lrow"><span class="lk">Annual</span><span class="lv">admin + lease $25–300/mo</span></div>
+        <div class="lrow"><span class="lk">To change</span><span class="lv">board governance</span></div>
+        <div class="lrow"><span class="lk">Income-share</span><span class="lv no">no</span></div>
+        <div class="lrow"><span class="lk">Tax</span><span class="lv">nonprofit</span></div>
+        <div class="ltrade"><span class="p">✓ land off the market forever.</span> <span class="c">✗ no land appreciation; complex to stand up.</span></div>
+      </div>
+      <div class="lcard warn">
+        <div class="lh"><span class="lt">Tenancy in common</span><span class="lstar">⚠ not advised</span></div>
+        <div class="ld">Each co-owner holds an undivided % — no entity, no shield.</div>
+        <div class="lrow"><span class="lk">Set up</span><span class="lv">low to file</span></div>
+        <div class="lrow"><span class="lk">Annual</span><span class="lv">low</span></div>
+        <div class="lrow"><span class="lk">To change</span><span class="lv">all owners must agree</span></div>
+        <div class="lrow"><span class="lk">Liability</span><span class="lv no">no shield — joint</span></div>
+        <div class="lrow"><span class="lk">Tax</span><span class="lv">individual</span></div>
+        <div class="ltrade"><span class="p">✓ cheap, fast entry.</span> <span class="c">✗ no shield; a member's creditor can force a sale.</span></div>
+      </div>
+    </div>
+    <p class="small" style="max-width:1040px; margin:0.7em auto 0; text-align:left; font-size:0.56em; line-height:1.55;">
+      <strong style="color:var(--accent);">The core tradeoff, in one breath:</strong> every structure is a bargain across four axes — <b>who builds equity, who's shielded from liability, whether income can be pooled, and how hard it is to change or exit.</b> The <b>LLC</b> optimizes for <em>speed and flexibility</em> but leaves members owing self-employment tax and makes selling a share clumsy. <b>Housing co-ops and CLTs</b> deliberately trade away private appreciation to guarantee <em>permanent affordability</em> — great for the mission, but banks find them unfamiliar, so financing is harder and slower. <b>501(c)(3)</b> unlocks tax-deductible donations yet its "no private benefit" rule makes it the <em>wrong</em> home for member housing. <b>501(d)</b> is the only one that lets a genuine income-sharing community file once and run any business tax-free — but the price is real: you must be authentically religious/apostolic, hold everything in a common treasury, and give up individual title. And <b>tenancy-in-common</b> is cheap to enter and a trap to live in — no liability shield, and one member's creditor (or cold feet) can force a sale of the whole property. The lesson: don't shop for the "best" entity — shop for the one whose <em>disadvantages you can live with</em>, matched to your Session-3 answers on property and income.
+    </p>
+    <div class="takeaway"><strong>501(d)</strong> is the one built for income-sharing communes — a single return, income taxed to members as a dividend, any lawful business tax-free. Used by Twin Oaks, the FEC, and the Hutterites. Pick the entity whose tradeoffs fit your property score.</div>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://www.ic.org/your-community-and-the-law/">FIC · Your Community and the Law</a> · <a href="https://www.irs.gov/pub/irs-pdf/p5627.pdf">IRS Pub 5627 (501(d))</a> · <a href="https://www.theselc.org/">Sustainable Economies Law Center</a></p>
+    <aside class="notes">Six entities as graphic cards with set-up cost, annual cost, cost-to-modify, income-sharing, and tax status. 501(d) is uniquely built for income-sharing communes; TIC has no liability shield and FIC discourages it.</aside>
+  </section>
+
+  <!-- Legal · international -->
+  <section>
+    <span class="chip chip-input">Legal · beyond the US</span>
+    <h2 style="margin-top:0.2em;">How the rest of the world does it</h2>
+    <p class="small">The US mostly repurposes generic entities. Much of Europe &amp; Latin America has <strong style="color:var(--accent);">purpose-built, de-commodified</strong> tenures — several legally <em>cap or forbid resale profit</em>.</p>
+    <div class="legal-grid">
+      <div class="lcard">
+        <div class="lh"><span class="lt">🇬🇧 United Kingdom</span></div>
+        <div class="ld">Community Benefit Society (BenCom) holds a CLT; "par-value" co-ops give members only their share back — no equity.</div>
+        <div class="ltrade"><span class="p">✓ statutory asset-lock, democratic.</span> <span class="c">✗ capped/again no equity.</span></div>
+      </div>
+      <div class="lcard star">
+        <div class="lh"><span class="lt">🇩🇪 Germany</span><span class="lstar">★ strongest lock</span></div>
+        <div class="ld">Mietshäuser Syndikat: each house is a GmbH co-owned by residents + the syndicate, who can <b>veto any sale forever</b>. Also Genossenschaft co-ops.</div>
+        <div class="ltrade"><span class="p">✓ permanent anti-speculation, self-replicating.</span> <span class="c">✗ shaky startup financing.</span></div>
+      </div>
+      <div class="lcard">
+        <div class="lh"><span class="lt">🇫🇷 France</span></div>
+        <div class="ld">Terre de Liens (citizen-funded farmland trust); coopérative d'habitants (2014 ALUR law); SCI for group ownership.</div>
+        <div class="ltrade"><span class="p">✓ dedicated co-op-housing &amp; farmland law.</span> <span class="c">✗ newer, thin lender familiarity.</span></div>
+      </div>
+      <div class="lcard">
+        <div class="lh"><span class="lt">🇩🇰 Denmark</span></div>
+        <div class="ld">Andelsbolig co-op: buy a share; resale price is <b>legally capped</b> (maksimalpris) ~30–50% below equivalent condos.</div>
+        <div class="ltrade"><span class="p">✓ mature, permanently below-market.</span> <span class="c">✗ modest gains; you share the co-op's debt.</span></div>
+      </div>
+      <div class="lcard">
+        <div class="lh"><span class="lt">🇪🇸 Spain</span></div>
+        <div class="ld">Cesión de uso (e.g. La Borda): the co-op owns forever; members hold a perpetual, inheritable <b>right to use</b> but cannot sell.</div>
+        <div class="ltrade"><span class="p">✓ strong anti-speculation.</span> <span class="c">✗ no equity; land often a 75-yr municipal lease.</span></div>
+      </div>
+      <div class="lcard">
+        <div class="lh"><span class="lt">🇺🇾 Uruguay</span><span class="lstar">the model others copy</span></div>
+        <div class="ld">FUCVAM mutual-aid co-ops: land + homes owned collectively, <b>never sold for profit</b>, built by ~21 hrs/wk of member labor.</div>
+        <div class="ltrade"><span class="p">✓ fully de-commodified, low-income-accessible.</span> <span class="c">✗ heavy sweat-equity + state subsidy.</span></div>
+      </div>
+    </div>
+    <div class="takeaway">The US treats de-commodified housing as an exotic workaround; much of the world treats it as a <strong>standard, statutory option</strong> — and several countries legally cap or forbid resale profit, which the US almost never does.</div>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://en.wikipedia.org/wiki/Mietsh%C3%A4user_Syndikat">Mietshäuser Syndikat</a> · <a href="https://www.arc2020.eu/farmland-as-commons/">Terre de Liens</a> · <a href="https://www.re-dwell.eu/case-library/la-borda">La Borda</a> · <a href="https://geo.coop/articles/what-world-can-learn-uruguays-housing-co-ops">FUCVAM</a> · <a href="https://www.legislation.gov.uk/ukpga/2014/14/2017-02-24">UK Co-op &amp; Community Benefit Societies Act</a></p>
+    <aside class="notes">International context — the user flagged the legal slide as too US-centric. Key theme: peer countries have purpose-built de-commodified tenures (Germany's Syndikat veto, Denmark's price-capped andel, Spain's cesión de uso, Uruguay's FUCVAM). The US mostly repurposes LLC/nonprofit/TIC.</aside>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- BLOCK 2 — ECONOMIES OF SCALE -->
+  <!-- ============================================================ -->
+
+  <section>
+    <span class="chip chip-scale">Part II · Economies of scale</span>
+    <h2 style="margin-top:0.4em;">Why sharing pays</h2>
+    <p class="small">The hard inputs are the cost side. This is the payback side — the reason a commune can be cheaper to live in than a studio apartment. Three mechanisms do all the work:</p>
+    <div class="threecol" style="margin-top:1em; font-size:0.72em;">
+      <div><strong style="color:#E0A878;">Fixed-cost sharing</strong> — one well, one kitchen, one tractor, split N ways.</div>
+      <div><strong style="color:#E0A878;">Bulk purchasing</strong> — wholesale beats retail; volume unlocks price.</div>
+      <div><strong style="color:#E0A878;">Risk pooling</strong> — the law of large numbers turns catastrophe into a line item.</div>
+    </div>
+    <div class="takeaway">We'll take the five big household expenses — <strong>children, housing, food, healthcare, pensions</strong> — and see exactly how each gets cheaper when shared.</div>
+    <aside class="notes">Three mechanisms underlie everything. Name them now; the five domain slides each lean on one or more.</aside>
+  </section>
+
+  <!-- Scale 1: CHILD-REARING -->
+  <section>
+    <div class="scale-hero">
+      <div class="axis">
+        <div class="num">Economy 1 of 5</div>
+        <div class="name">Child-rearing</div>
+        <div class="question">One adult can mind six children as easily as one.</div>
+      </div>
+      <div class="body">
+        <p><strong>Mechanism:</strong> caregiver ratios + shared space. One licensed caregiver legally covers <strong>4 infants → 10+ preschoolers</strong>; that one ~$33k salary spread across a full group is the whole economy of scale. Market childcare averages <strong>$13,128/yr</strong> per child (10% of a couple's income, <strong>35% of a single parent's</strong>).</p>
+        <div class="mini amber" data-econ="child"><!-- interactive --></div>
+        <p class="tiny"><strong>What a child actually costs:</strong> the USDA puts raising one to age 18 at <strong>~$240k</strong> (~$13k/yr). The big line items — 👶 childcare, 🏠 housing, 🍽️ food, 🏥 healthcare, 👕 clothing — are <em>exactly</em> the ones a commune shares: pooled caregivers, a room in a shared house, communal meals, a group health pool, hand-me-downs.</p>
+        <p class="tiny" data-fill="child-refs">Babysitting co-ops go to zero cash — hours are the currency (sweet spot 8–20 families). Historical extreme: the kibbutz "children's house." Twin Oaks raises ~15 kids among ~85 adults (~6 adults per child).</p>
+        <p class="credit">Sources: <a href="https://www.childcareaware.org/price-landscape24/">ChildCare Aware 2024</a> · <a href="https://www.parentmap.com/raising-kids/co-op-preschools-101/">co-op preschools (50–66% cheaper)</a> · <a href="https://en.wikipedia.org/wiki/Kibbutz_communal_child_rearing_and_collective_education">kibbutz children's houses</a> · <a href="https://www.twinoaks.org/faqs-all-on-one-page">Twin Oaks FAQ</a></p>
+      </div>
+    </div>
+    <aside class="notes">Childcare is the single biggest quality-of-life multiplier a commune offers young families. $13,128/yr national avg (CCAoA 2024); the ratio mechanism (1 caregiver:4 infants→10 preschoolers) is why pooling works.</aside>
+  </section>
+
+  <!-- Scale 2: HOUSING -->
+  <section>
+    <div class="scale-hero">
+      <div class="axis">
+        <div class="num">Economy 2 of 5</div>
+        <div class="name">Housing</div>
+        <div class="question">Shared walls, shared roof, shared kitchen — private beds.</div>
+      </div>
+      <div class="body">
+        <p><strong>Mechanism:</strong> fixed-cost sharing + density. Duplicated rooms — kitchens, laundries, guest rooms, tools — collapse into a shared common house. A detached home uses <strong>~3× the energy</strong> of a unit in a 5+ home building (EIA). Median US home is now <strong>$429,300</strong>; median rent <strong>$1,385/mo</strong>.</p>
+        <div class="mini amber" data-econ="housing"><!-- interactive --></div>
+        <p class="tiny"><strong>🧮 The math behind the bars:</strong> each household alone runs ≈ <strong>$24k/yr</strong> in rent + utilities. Sharing knocks off a slice that <em>grows with the group</em> — up to <strong>~35%</strong> as you approach <strong>~25 households</strong>, the point where one common house, shared laundry, guest rooms and tools are fully used. Formula: shared = alone × (1 − 0.35 × min(1, households ÷ 25)). Below 25, the discount scales up roughly linearly.</p>
+        <p class="tiny"><strong>Shared goods add up fast:</strong> 30 households alone = 30 washers + 30 dryers + 30 lawnmowers + 30 drill sets, each idle 95% of the time. A commune buys <strong>~2 commercial washers</strong> (~$1.2k each, 10× the lifespan), one set of yard &amp; power tools, one big freezer, one guest room. Every appliance you <em>don't</em> buy 28 times is pure savings.</p>
+        <p class="tiny" data-fill="housing-refs"><strong>Honest caveat:</strong> cohousing rarely lowers the <em>purchase</em> price — its win is shared amenities plus <strong>$200–$2,000/mo operating savings</strong> (a 200-resident survey). Optimal cohousing size: <strong>25–35 households</strong>.</p>
+        <p class="credit">Sources: <a href="https://www.eia.gov/pressroom/releases/press530.php">EIA RECS (3× energy)</a> · <a href="https://www.ic.org/achieving-affordability-with-cohousing/">ic.org affordability</a> · <a href="https://www.cohousingalliance.org/cohousing-costs-exactly-the-same-as-regular-housing/">CohoUS cost reality</a> · <a href="https://www.cohousingalliance.org/community-size/">optimal size</a></p>
+      </div>
+    </div>
+    <aside class="notes">Housing is the largest line item, so even modest % savings dominate. Be honest: cohousing's sticker price isn't lower — the win is operating savings + shared amenities. Income-sharing/dorm-style pushes much further. Median home $429,300 (NAR 2026).</aside>
+  </section>
+
+  <!-- Scale 3: FOOD -->
+  <section>
+    <div class="scale-hero">
+      <div class="axis">
+        <div class="num">Economy 3 of 5</div>
+        <div class="name">Food</div>
+        <div class="question">Buy wholesale, cook once, grow some.</div>
+      </div>
+      <div class="body">
+        <p><strong>Mechanism:</strong> the real markup isn't at the grocer (net margin ~1.7%) — it's the <strong>restaurant layer</strong>: food is only 28–35% of a menu price, so eating out costs ~3×. A home-cooked serving is <strong>$4.31 vs $20.37</strong> out. Cooking communally captures that gap at scale.</p>
+        <div class="mini amber" data-econ="food"><!-- interactive --></div>
+        <p class="tiny"><strong>🧮 The math behind the bars:</strong> retail groceries run ≈ <strong>$4,800/person/yr</strong>. Two multipliers <em>stack</em>: a <strong>bulk-buying discount</strong> that grows to ~25% by 30 people (wholesale cases, less packaging), and USDA's <strong>household-size effect</strong> (−10% at 7+ people — shared staples, one big pot, less waste). Formula: shared = alone × bulk-factor × household-factor. More mouths → cheaper per mouth, until the discounts flatten.</p>
+        <p class="tiny" data-fill="food-refs">USDA Thrifty plan: ~$247/adult/mo. Deaton &amp; Paxson (1998) is the academic anchor: per-head food spend <em>falls</em> as household size rises. Twin Oaks buys most food in bulk + runs a communal buffet.</p>
+        <p class="credit">Sources: <a href="https://www.ers.usda.gov/data-products/ag-and-food-statistics-charting-the-essentials/food-prices-and-spending">USDA ERS food plans</a> · <a href="https://www.forbes.com/sites/priceonomics/2018/07/10/heres-how-much-money-do-you-save-by-cooking-at-home/">home vs out ($4.31/$20.37)</a> · <a href="https://www.princeton.edu/~deaton/downloads/Economies_of_Scale.pdf">Deaton &amp; Paxson 1998</a></p>
+      </div>
+    </div>
+    <aside class="notes">Food savings come first from the restaurant markup avoided (cooking at all) and household-size scale, then bulk buying, only lastly from growing. Manage expectations on self-sufficiency — growing is labor-intensive. USDA household-size adjustment: 1-person +20%, 7+ person −10%.</aside>
+  </section>
+
+  <!-- Scale 3b: FOOD in practice -->
+  <section>
+    <span class="chip chip-scale">Food, in practice</span>
+    <h2 style="margin-top:0.2em;">Where a commune buys — and an example day</h2>
+    <div class="twocol" style="max-width:1180px; margin:0.6em auto 0; gap:1.3em; align-items:start;">
+      <div>
+        <div style="font-family:'Inter',sans-serif; font-weight:700; color:#E0A878; font-size:0.6em; letter-spacing:0.04em; margin-bottom:0.3em;">🏬 BUY WHOLESALE — the real channels</div>
+        <ul style="font-size:0.56em; line-height:1.5; margin:0; padding-left:1.05em;">
+          <li><strong>Restaurant Depot</strong> — free membership, but needs a business/nonprofit entity (or EIN). Deepest bulk savings (<strong>20–50%</strong> off staples), no minimum.</li>
+          <li><strong>Costco Business Center</strong> — any $65 Costco card, no entity needed; ~20–30% off.</li>
+          <li><strong>GFS Store / CHEF'STORE</strong> — <em>no membership</em>, open to the public — walk-in wholesale where a store exists.</li>
+          <li><strong>Azure Standard</strong> — bulk organic delivered to a "drop point"; a 20–40-person commune can be its <em>own</em> drop ($50/person, $550/drop min).</li>
+          <li class="tiny" style="color:#8a8272; list-style:none; margin-left:-1em;">Full-line delivery (Sysco/US Foods) usually needs a business account + commercial address.</li>
+        </ul>
+      </div>
+      <div>
+        <div style="font-family:'Inter',sans-serif; font-weight:700; color:#8FCBA3; font-size:0.6em; letter-spacing:0.04em; margin-bottom:0.3em;">🍽️ AN EXAMPLE DAY — bought in bulk</div>
+        <div style="font-size:0.56em; line-height:1.55; background:rgba(45,90,61,0.08); border:1px solid #3a4a3a; border-radius:8px; padding:0.6em 0.9em;">
+          <div>🍳 <strong>Breakfast</strong> — oatmeal + banana + coffee <span style="float:right; font-family:'JetBrains Mono',monospace; color:var(--accent);">~$0.45</span></div>
+          <div>🥣 <strong>Lunch</strong> — rice &amp; beans bowl + veg <span style="float:right; font-family:'JetBrains Mono',monospace; color:var(--accent);">~$0.55</span></div>
+          <div>🍲 <strong>Dinner</strong> — lentil stew + bread + salad <span style="float:right; font-family:'JetBrains Mono',monospace; color:var(--accent);">~$1.10</span></div>
+          <div style="border-top:1px solid #3a4a3a; margin-top:0.4em; padding-top:0.4em;"><strong>≈ $2.10 / person / day</strong> <span style="float:right; font-family:'JetBrains Mono',monospace; color:#8FCBA3;">≈ $65/mo</span></div>
+        </div>
+        <p class="tiny" style="margin-top:0.4em;">vs. USDA Thrifty <strong>$247/mo</strong> · average US grocery <strong>$363/mo</strong>. A staple-forward communal diet realistically runs <strong>~$75–150/person/mo</strong> once you add variety — roughly <strong>50–70% below</strong> the Thrifty plan. <em>(Illustrative: bulk rice ~$0.39/lb, beans ~$0.94/lb, oats ~$1.38/lb.)</em></p>
+      </div>
+    </div>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://www.restaurantdepot.com/membership/member-benefits">Restaurant Depot</a> · <a href="https://www.azurestandard.com/frequently-asked-questions">Azure Standard</a> · <a href="https://www.fna.usda.gov/research/cnpp/usda-food-plans">USDA Food Plans</a> · <a href="https://frugalwoods.com/2015/01/23/our-epically-frugal-lunch-recipe/">Frugalwoods ($0.39/serving)</a> · <a href="https://mind4survival.com/rice-and-beans-survival-food-stockpile/">Mind4Survival</a></p>
+    <aside class="notes">Practical food slide: real wholesale channels (Restaurant Depot needs an entity; Costco Business any card; GFS/CHEF'STORE no membership; Azure drop-point) + an illustrative costed day (~$2.10/person/day, ~$65/mo staples) vs Thrifty $247/mo. Realistic communal ~$75–150/person/mo.</aside>
+  </section>
+
+  <!-- Scale 4: HEALTHCARE -->
+  <section>
+    <div class="scale-hero">
+      <div class="axis">
+        <div class="num">Economy 4 of 5</div>
+        <div class="name">Healthcare</div>
+        <div class="question">Pool the risk, and catastrophe becomes a line item.</div>
+      </div>
+      <div class="body">
+        <p><strong>Mechanism:</strong> risk pooling. Any one bill is unpredictable; the <em>average</em> over a big group is stable. Quadruple the pool and relative variability <strong>halves</strong> (√4 = 2) — that's the whole math of insurance. ACA benchmark is <strong>~$497/mo</strong>; employer family coverage <strong>$2,131/mo</strong>.</p>
+        <div class="mini amber" data-econ="health"><!-- interactive --></div>
+        <p class="tiny"><strong>Jargon, decoded — three ways to cover a group:</strong> <b style="color:#8FCBA3;">ACA</b> (the Affordable Care Act, "Obamacare") — buy individual plans on the marketplace; the "benchmark" is the 2nd-cheapest silver plan (~$497/mo before income subsidies). <b style="color:#8FCBA3;">Self-insure</b> — the community keeps its <em>own</em> health fund and pays members' bills from it, buying <b>stop-loss</b> insurance to cap any single catastrophic claim; only works with a big enough pool (~50–100+). <b style="color:#8FCBA3;">Health-sharing</b> — members voluntarily "share" each other's bills; cheapest, but <em>not insurance</em>.</p>
+        <p class="tiny"><strong>How to self-insure, concretely — four real routes:</strong> ① <b>Self-funded plan + stop-loss</b> (how most big US employers do it): pay claims from a community fund, then buy <em>specific</em> stop-loss to cap any one person's claim (e.g. at $50k) and <em>aggregate</em> stop-loss to cap the group's total. ② <b>Join a captive</b> — several small groups pool into one shared insurer to reach a credible size. ③ <b>DPC + catastrophic</b> — a flat ~$75/mo/person Direct Primary Care membership for unlimited routine care, paired with a cheap high-deductible plan for emergencies. ④ <b>Mutual-aid model</b> — the Amish/Mennonite way: the community pays bills from a common fund and negotiates <em>cash prices</em> (often 40–60% below billed rates); Twin Oaks covers care straight from its budget.</p>
+        <p class="tiny" data-fill="health-refs"><strong>⚠️ Caution (NAIC):</strong> health-sharing ministries carry <em>no</em> ACA protections and no guaranteed payment — one operator (Aliera) kept ~84% of member money. Don't self-insure catastrophic risk with a small pool.</p>
+        <p class="credit">Sources: <a href="https://www.kff.org/affordable-care-act/state-indicator/marketplace-average-benchmark-premiums/">KFF benchmark premiums</a> · <a href="https://chministries.org/program-cost-comparison/">CHM program costs</a> · <a href="https://content.naic.org/article/what-you-should-know-about-health-care-sharing-ministries-discount-plans-and-risk-sharing-plans">NAIC caution</a></p>
+      </div>
+    </div>
+    <aside class="notes">Be honest here — health sharing is cheaper precisely because it's not a legal promise to pay. True self-insurance needs a big, balanced pool. This is the domain where naive optimism is most dangerous. NAIC: HCSMs are not insurance.</aside>
+  </section>
+
+  <!-- Scale 5: PENSIONS -->
+  <section>
+    <div class="scale-hero">
+      <div class="axis">
+        <div class="num">Economy 5 of 5</div>
+        <div class="name">Pensions &amp; elder care</div>
+        <div class="question">The oldest form of retirement plan: a community that keeps you.</div>
+      </div>
+      <div class="body">
+        <p><strong>The simple idea:</strong> alone, you have to save enough <em>in case</em> you live to 100 — a huge cushion you'll probably never spend. In a pool, everyone chips in; those who die early leave their share to those who live long, so no one has to over-save for the worst case. That's why a pool can pay each survivor <em>more</em> (the "mortality credit") — it's how pensions and annuities have always worked, and how a commune can carry its elders.</p>
+        <div class="mini amber" data-econ="pension"><!-- interactive --></div>
+        <p style="font-size:0.92em; margin-top:0.4em;"><strong>The scale of the private burden:</strong> a private nursing-home room runs <strong>$127,750/yr</strong>; the median 55–64-year-old has only <strong>~$95,000</strong> saved — under one year of care. In 1920, <strong>~1 in 3 adult American men</strong> belonged to a mutual-aid society that covered exactly this — the community <em>was</em> the pension.</p>
+        <p class="tiny" data-fill="pension-refs">The catch: it's a promise, not a funded account. It works only if the community outlives you and honors the intergenerational contract.</p>
+        <p class="credit">Sources: <a href="https://investor.genworth.com/news-events/press-releases/detail/982/genworth-and-carescout-release-cost-of-care-survey-results">Genworth Cost of Care 2024</a> · <a href="https://www.kitces.com/blog/understanding-the-role-of-mortality-credits-why-immediate-annuities-beat-bond-ladders-for-retirement-income/">Kitces (mortality credits)</a> · <a href="https://www.heritage.org/political-process/report/mutual-aid-welfare-state-how-fraternal-societies-fought-poverty-and-taught">Beito (fraternal societies)</a></p>
+      </div>
+    </div>
+    <div class="takeaway">Pensions are where the <em>outside</em> lens from Session 3 returns: do you rely on Social Security too, or replace it?</div>
+    <aside class="notes">Pensions = the deepest form of pooling, across time not just people. Nursing home $127,750/yr vs median savings ~$95k. Mortality credit (Kitces) ~70% higher payout. Beito: 1 in 3 adult men in fraternal societies by 1920. Vulnerability is durability — a promise, not a funded account.</aside>
+  </section>
+
+  <!-- Risk pooling math (1/sqrt N) -->
+  <section>
+    <span class="chip chip-scale">The math behind pooling</span>
+    <h2 style="margin-top:0.2em;">Why bigger pools are safer: the 1/√N rule</h2>
+    <p class="small">Healthcare and pensions both lean on one idea — the <strong>law of large numbers</strong>. Here's the intuition, no formulas needed.</p>
+    <div class="twocol" style="max-width:1120px; margin:0.7em auto 0; gap:1.4em; align-items:start;">
+      <div style="font-size:0.72em; line-height:1.5;">
+        <p>Any <em>one</em> person's yearly medical bill is wildly unpredictable — $0 this year, $80,000 the next. But the <strong>average</strong> bill across many people is remarkably steady.</p>
+        <p>Add more people and the ups and downs cancel out. Precisely: the <em>relative</em> swing shrinks with <span class="mono">1/√N</span> — so to <strong>halve</strong> your risk you need <strong>4×</strong> the people (√4 = 2).</p>
+        <p class="tiny">This is literally why insurance exists — and why a commune needs a <strong>big, mixed pool</strong> (healthy + sick, young + old) before it can safely self-insure. Small pools are one bad year from bankruptcy.</p>
+      </div>
+      <div>
+        <table style="font-size:0.58em; margin:0;">
+          <thead><tr><th>Pool size</th><th>Relative risk*</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>1 person</td><td>2.00</td><td style="color:#E89090;">wild swings</td></tr>
+            <tr><td>2 people</td><td>1.41</td><td style="color:#8a8272;">−29%</td></tr>
+            <tr><td>4 people</td><td>1.00</td><td style="color:#8a8272;">−50%</td></tr>
+            <tr><td>10 people</td><td>0.63</td><td style="color:#8a8272;">−68%</td></tr>
+            <tr><td>100 people</td><td>0.20</td><td style="color:#8FCBA3;">stable</td></tr>
+          </tbody>
+        </table>
+        <p class="tiny" style="margin-top:0.4em;">*coefficient of variation — the size of typical swings relative to the average (IRMI). Note the <strong>diminishing returns</strong>: each new member helps a little less.</p>
+      </div>
+    </div>
+    <div class="takeaway">This is the single biggest reason a self-insuring commune must be <strong>large</strong> — or buy stop-loss insurance. It also quietly powers the pension "mortality credit" two slides back.</div>
+    <p class="credit" style="text-align:center;">Source: <a href="https://www.irmi.com/articles/expert-commentary/the-law-of-large-numbers">IRMI · The Law of Large Numbers</a></p>
+    <aside class="notes">Dedicated risk-pooling slide (user requested before the U-curve). CoV: 1→2.0, 2→1.41, 4→1.0, 10→0.63, 100→0.20. Halving risk needs 4× the people. Underpins healthcare self-insurance + pension mortality credit.</aside>
+  </section>
+
+  <!-- The scale curve (step by step) -->
+  <section>
+    <span class="chip chip-scale">The core idea</span>
+    <h2 style="margin-top:0.2em;">Sharing saves money — but only up to a point</h2>
+    <p class="small">Two opposite forces fight as a community grows. <em>(Press → to build the picture.)</em></p>
+    <div style="max-width:1000px; margin:0.5em auto 0; text-align:left;">
+      <p class="fragment" style="font-size:0.72em; background:rgba(45,90,61,0.10); border-left:4px solid #2D5A3D; padding:0.55em 0.9em; border-radius:4px; margin-bottom:0.6em; line-height:1.5;">
+        <span style="color:#8FCBA3; font-weight:700;">⬆ STEP 1 · Bigger is cheaper.</span> One well, one kitchen, one tractor — split more ways. Risk pools get more predictable (as 1/√N). Bulk buying gets discounts. And specialization pays: 10 focused workers out-produce 10 solo generalists many times over <span style="color:#8a8272;">(Adam Smith's pin factory)</span>.
+      </p>
+      <p class="fragment" style="font-size:0.72em; background:rgba(139,0,0,0.10); border-left:4px solid #8B0000; padding:0.55em 0.9em; border-radius:4px; margin-bottom:0.6em; line-height:1.5;">
+        <span style="color:#E89090; font-weight:700;">⬇ STEP 2 · Bigger is harder.</span> Every new member adds relationships. One-to-one channels grow as <span class="mono">n(n−1)/2</span> — <strong>15 people = 105 channels; 150 people = 11,175.</strong> Coordination cost and free-riding climb with size <span style="color:#8a8272;">(Olson)</span>.
+      </p>
+      <div class="fragment">
+        <pre class="mermaid">
+xychart-beta
+  title "STEP 3 · The two forces combine → a U-curve"
+  x-axis "Number of members" [4, 10, 20, 40, 80, 150, 300]
+  y-axis "Cost per person" 0 --> 100
+  line [100, 74, 60, 50, 46, 48, 58]
+        </pre>
+      </div>
+      <p class="fragment takeaway" style="font-size:0.72em;">Cost per person drops fast, flattens, then <strong>climbs again</strong>. Your sweet spot is the <em>basin</em> — big enough to save, small enough to coordinate. Dunbar's ~150 is the ceiling; Ostrom's fix is to <em>nest</em> small self-governing units rather than build one monolith.</p>
+    </div>
+    <p class="credit" style="text-align:center;">Sources: <a href="https://www.irmi.com/articles/expert-commentary/the-law-of-large-numbers">IRMI (1/√N pooling)</a> · <a href="https://en.wikipedia.org/wiki/Diseconomies_of_scale">n(n−1)/2 channels</a> · <a href="https://en.wikipedia.org/wiki/Dunbar%27s_number">Dunbar's number</a> · <a href="https://en.wikipedia.org/wiki/Elinor_Ostrom">Ostrom (nesting)</a></p>
+    <aside class="notes">Step-by-step via fragments: (1) bigger is cheaper, (2) bigger is harder, (3) the U-curve, (4) the basin/sweet spot. Press right-arrow to reveal each. Dunbar ~150; Ostrom's resolution is nesting small units.</aside>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- BLOCK 4 — THE CALCULATOR -->
+  <!-- ============================================================ -->
+
+  <section id="calc-slide">
+    <div class="calc-root" id="calc-root"><!-- injected by JS --></div>
+    <aside class="notes">The interactive centerpiece. Drive it live: start with the group's own numbers from last week. Show how the binding constraint changes as you move sliders. This IS the "practice using the framework" project. The 🎲 Exercise tools (Blind + Draw a shock) at the bottom of the inputs drive tonight's exercise.</aside>
+  </section>
+
+  <!-- THE EXERCISE -->
+  <section id="exercise-slide">
+    <span class="chip chip-frame">Tonight's exercise · 10 min</span>
+    <h2 style="margin-top:0.2em;">NINE IN TEN — build it, then survive a shock</h2>
+    <p class="small">Only <strong style="color:var(--accent);">1 in 10</strong> forming communities ever gets built. In ten minutes: build one that pencils out — then find out if it survives contact with reality.</p>
+    <div class="ex-flow">
+      <div class="exstep"><div class="exn">1</div><div class="t"><b>FORM YOUR CREW</b> <span class="mins">1 min</span> — Groups of 3–4. <em>One</em> phone opens the calculator (scan the QR on screen). That phone is your commune.</div></div>
+      <div class="exstep"><div class="exn">2</div><div class="t"><b>BUILD IT</b> <span class="mins">4 min</span> — Move the sliders until the verdict turns green: <b>"The numbers close."</b> Only rule: <em>one</em> slider may sit at its extreme — no all-fantasy builds. Shout <b>"GREEN!"</b> when you get there.</div></div>
+      <div class="exstep"><div class="exn">3</div><div class="t"><b>TAKE A HIT</b> <span class="mins">2 min</span> — Scroll to <b>🎲 Exercise tools</b> → hit <b>☠ Draw a shock</b> → <b>Apply</b>. See what it did to your verdict. You get <em>one</em> slider move to survive it. Say your weak spot out loud: <b>"We're stuck on ___."</b></div></div>
+      <div class="exstep twist"><div class="exn">4</div><div class="t"><b>THE VOTE</b> <span class="mins">2 min</span> — Each crew gives a 10-second pitch. Then everyone privately picks the ONE commune — <em>not your own</em> — you'd actually move into. Hands up, count per crew.</div></div>
+      <div class="exstep"><div class="exn">5</div><div class="t"><b>DEBRIEF</b> <span class="mins">1 min</span> — The greenest spreadsheet usually loses the vote. Feasibility is the <b>minimum</b>, not the average — and there's no slider for conflict, which is what really kills 9 in 10. Jot one line in your notes.</div></div>
+    </div>
+    <div class="takeaway">No printouts, no setup — just phones + the projector. The <b>☠ Draw a shock</b> button lives at the bottom of the calculator's inputs.</div>
+    <aside class="notes">10-minute version (simplified from the full judge-panel design). Five clear steps: form → build to green → one shock + one save → move-in vote → debrief. The move-in vote is the punchline: the min-maxed green build (80 adults, $600 burn, 0 kids, $20k housing) nobody wants to live in — Goodhart's law, felt. Shocks are drawn from the calculator's Draw-a-shock button (9 cards tied to lesson facts). Keep it moving; the vote and the one-line debrief are the parts that land.</aside>
+  </section>
+
+  <section style="text-align: center;">
+    <h1>The dream needs a budget.</h1>
+    <p class="lede" style="margin-top:1em;">Now you have one you can argue with.</p>
+    <div style="display: flex; flex-direction: column; align-items: center; margin: 1.2em 0; gap: 0.4em;">
+      <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&amp;margin=8&amp;data=https%3A%2F%2Fronturetzky.github.io%2Fsession5-feasibility%2F" alt="QR code to deck URL" style="width: 140px; height: 140px; background: white; padding: 8px; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.4);" />
+      <p class="tiny" style="margin: 0;">Take the deck + calculator home: <span style="color: var(--accent);">ronturetzky.github.io/session5-feasibility</span></p>
+    </div>
+    <aside class="notes">Close. Point them back to the calculator for the homework.</aside>
+  </section>
+
+  <section id="notes-slide" style="text-align:center;">
+    <span class="chip chip-frame">Your notes</span>
+    <h2 style="margin-top:0.3em;">Take your notes with you</h2>
+    <p class="small" style="max-width:840px; margin:0.4em auto 0;">Every slide has a notes box at the bottom — jot comments as we go. This gathers them all, labeled by slide, so you can paste them straight into your project write-up.</p>
+    <div style="margin-top:1.1em;">
+      <button id="copy-notes-btn" class="notes-btn" type="button">⧉ Copy all my notes</button>
+      <button id="download-notes-btn" class="notes-btn secondary" type="button">Download .md</button>
+      <button id="clear-notes-btn" class="notes-btn secondary" type="button">Clear all</button>
+    </div>
+    <p class="tiny" id="notes-status" style="margin-top:0.6em; min-height:1.1em; color:var(--accent);"></p>
+    <pre class="notes-preview" id="notes-preview">Your notes will appear here…</pre>
+    <p class="tiny" style="margin-top:0.5em;">Notes are saved in this browser only (localStorage). Copy or download them to keep them.</p>
+    <aside class="notes">The take-home. Notes persist per browser/device. Encourage everyone to hit Copy before they leave.</aside>
+  </section>
+
+  </div>
+</div>
+
+<button class="big-nav prev" id="big-nav-prev" type="button" aria-label="Previous slide" title="Previous (←)">‹</button>
+<button class="big-nav next" id="big-nav-next" type="button" aria-label="Next slide" title="Next (→)">›</button>
+
+<div id="zoom-controls" title="Zoom · keys: + / − / 0">
+  <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button>
+  <span class="zoom-level" id="zoom-level">100%</span>
+  <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
+  <button id="zoom-reset" type="button" aria-label="Reset zoom" title="Reset zoom (0)" style="font-size: 13px;">⤺</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/notes/notes.js"></script>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'dark',
+    securityLevel: 'loose',
+    flowchart: { htmlLabels: true, useMaxWidth: true },
+    themeVariables: {
+      darkMode: true,
+      background: '#1a1a1a',
+      primaryColor: '#d4a373',
+      primaryTextColor: '#f3ead3',
+      primaryBorderColor: '#d4a373',
+      secondaryColor: '#2D5A3D',
+      tertiaryColor: '#8B0000',
+      lineColor: '#d4a373',
+      textColor: '#f3ead3',
+      xyChart: {
+        backgroundColor: 'transparent',
+        plotColorPalette: '#d4a373',
+        titleColor: '#f5deb3',
+        xAxisLabelColor: '#ccc',
+        yAxisLabelColor: '#ccc',
+        xAxisTitleColor: '#d4a373',
+        yAxisTitleColor: '#d4a373',
+        xAxisLineColor: '#888',
+        yAxisLineColor: '#888'
+      }
+    }
+  });
+  window.__renderMermaid = async () => {
+    const nodes = document.querySelectorAll('pre.mermaid');
+    for (const node of nodes) {
+      if (node.getAttribute('data-processed') === 'true') continue;
+      const src = node.textContent.trim();
+      try {
+        const { svg } = await mermaid.render('mmd-' + Math.random().toString(36).slice(2), src);
+        node.innerHTML = svg;
+        node.setAttribute('data-processed', 'true');
+      } catch (e) {
+        node.innerHTML = '<div style="color:#E89090; font-family:sans-serif; padding:1em;">Diagram render error: ' + (e.message || e) + '</div>';
+      }
+    }
+  };
+  document.addEventListener('DOMContentLoaded', () => {
+    if (window.Reveal && Reveal.on) {
+      Reveal.on('ready', () => window.__renderMermaid());
+      Reveal.on('slidechanged', () => window.__renderMermaid());
+    }
+  });
+</script>
+<script>
+  Reveal.initialize({
+    hash: true,
+    slideNumber: 'c/t',
+    transition: 'fade',
+    backgroundTransition: 'fade',
+    width: 1400,
+    height: 900,
+    margin: 0.04,
+    minScale: 0.2,
+    maxScale: 2.0,
+    plugins: [ RevealNotes ]
+  });
+
+  // ---------- Big nav buttons ----------
+  const navPrev = document.getElementById('big-nav-prev');
+  const navNext = document.getElementById('big-nav-next');
+  navPrev.addEventListener('click', () => Reveal.prev());
+  navNext.addEventListener('click', () => Reveal.next());
+  function updateNavDisabled() {
+    navPrev.disabled = !!(Reveal.isFirstSlide && Reveal.isFirstSlide());
+    navNext.disabled = !!(Reveal.isLastSlide && Reveal.isLastSlide());
+  }
+  Reveal.on('ready', updateNavDisabled);
+  Reveal.on('slidechanged', updateNavDisabled);
+
+  // ---------- In-slide zoom ----------
+  const ZOOM_KEY = 'session5-slide-zoom-v1';
+  const ZOOM_STEPS = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0, 2.4, 2.8, 3.2];
+  let zoomIdx = ZOOM_STEPS.indexOf(1.0);
+  const savedZoom = parseFloat(localStorage.getItem(ZOOM_KEY) || '1');
+  if (!isNaN(savedZoom)) {
+    const idx = ZOOM_STEPS.findIndex(z => Math.abs(z - savedZoom) < 0.001);
+    if (idx >= 0) zoomIdx = idx;
+  }
+  const zoomLevelEl = document.getElementById('zoom-level');
+  function applyZoom() {
+    const z = ZOOM_STEPS[zoomIdx];
+    document.documentElement.style.setProperty('--slide-zoom', z);
+    if (zoomLevelEl) zoomLevelEl.textContent = Math.round(z * 100) + '%';
+    localStorage.setItem(ZOOM_KEY, String(z));
+  }
+  function zoomIn()  { if (zoomIdx < ZOOM_STEPS.length - 1) { zoomIdx++; applyZoom(); } }
+  function zoomOut() { if (zoomIdx > 0) { zoomIdx--; applyZoom(); } }
+  function zoomReset() { zoomIdx = ZOOM_STEPS.indexOf(1.0); applyZoom(); }
+  document.getElementById('zoom-in').addEventListener('click', zoomIn);
+  document.getElementById('zoom-out').addEventListener('click', zoomOut);
+  document.getElementById('zoom-reset').addEventListener('click', zoomReset);
+  document.addEventListener('keydown', (e) => {
+    const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement || {}).tagName);
+    if (inField) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomIn(); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomOut(); }
+    else if (e.key === '0') { e.preventDefault(); zoomReset(); }
+  });
+  applyZoom();
+
+  // =============================================================
+  // FEASIBILITY CALCULATOR
+  // =============================================================
+  // All assumptions are transparent constants — edit to taste.
+  const ASSUMPTIONS = {
+    landPricePerAcre: { rural: 4350, exurban: 20000, metro: 80000 }, // USDA 2025 farm avg $4,350
+    acresPerPerson: 0.75,          // between permaculture 0.25 and avg-diet 1.2 acres
+    infraFixed: 120000,            // well + septic + off-grid power baseline (barely scales)
+    infraPerPerson: 6000,          // marginal utility hookups per person
+    housingPerPersonSolo: 90000,   // build/buy cost per person, private
+    housingSharingFloor: 0.60,     // shared design bottoms out at 60% of solo
+    housingSharingScale: 40,       // members at which most sharing savings realized
+    bufferMonths: 6,               // runway buffer built into required capital
+    burnPerPersonMonth: 1400,      // ongoing cost/person/month at communal scale
+    childcareSolo: 13128,          // $/child/yr market (ChildCare Aware 2024)
+    childcarePooledFloor: 4500,    // $/child/yr co-op preschool (~50-66% cheaper)
+    foodSoloMonth: 400,            // $/person/mo retail
+    foodPooledFactor: 0.62,        // bulk + communal kitchen
+    healthSoloMonth: 497,          // $/person/mo ACA benchmark (KFF 2025)
+    healthPooledMonth: 230         // $/person/mo health-sharing (CHM tiers $115-299)
+  };
+
+  const INCOME_MODELS = {
+    remote:   { label: '💻 Remote work / salaries', perAdultYr: 45000, note: '💻 Highest &amp; most stable cash (~$45k/adult) — but ties you to the outside economy and laptops.' },
+    farm:     { label: '🌾 Farming / CSA / market', perAdultYr: 14000, note: '🌾 Low cash yield (~$14k/adult), but big self-sufficiency offset on food. Land-hungry.' },
+    craft:    { label: '🧶 Craft / cottage industry', perAdultYr: 22000, note: '🧶 The Twin Oaks model — hammocks, tofu, seeds (~$22k/adult). Scales with skilled hands.' },
+    services: { label: '🛠️ Services / trades / retreat', perAdultYr: 30000, note: '🛠️ Retreats, trades, education, events (~$30k/adult). Needs a nearby market.' },
+    mixed:    { label: '🎯 Mixed portfolio', perAdultYr: 28000, note: '🎯 Diversified (~$28k/adult) — resilient to shocks, but harder to coordinate.' }
+  };
+
+  const CALC_STATE = {
+    adults: 20, children: 8, capitalPerAdult: 90000,
+    region: 'exurban', income: 'mixed',
+    // ----- advanced overrides (editable in advanced mode) -----
+    advanced: false,
+    acresPerPerson: 0.75,
+    housingPerPerson: 90000,
+    burnPerPerson: 1400,
+    bufferMonths: 6,
+    incomePerAdult: 0,       // 0 = use the income-engine model's figure
+    blind: false             // exercise: hide the output for blind-bet round
+  };
+
+  function fmt(n) {
+    if (Math.abs(n) >= 1e6) return '$' + (n/1e6).toFixed(2) + 'M';
+    if (Math.abs(n) >= 1e3) return '$' + Math.round(n/1e3) + 'k';
+    return '$' + Math.round(n);
+  }
+
+  function housingFactor(adults) {
+    // more members → closer to the sharing floor
+    const A = ASSUMPTIONS;
+    const t = Math.min(1, adults / A.housingSharingScale);
+    return 1 - (1 - A.housingSharingFloor) * t;
+  }
+
+  function scaleScore(people) {
+    // U-curve: best around 20–80, penalize tiny and huge
+    if (people < 6) return 0;
+    if (people < 12) return 1;
+    if (people <= 120) return 3;
+    if (people <= 200) return 2;
+    return 1;
+  }
+
+  function computeCalc() {
+    const A = ASSUMPTIONS;
+    const s = CALC_STATE;
+    const people = s.adults + s.children;
+
+    // ---- Required capital (advanced overrides fall back to ASSUMPTIONS) ----
+    const acres = people * s.acresPerPerson;
+    const landCost = acres * A.landPricePerAcre[s.region];
+    const infra = A.infraFixed + A.infraPerPerson * people;
+    const housing = s.housingPerPerson * housingFactor(s.adults) * people;
+    const monthlyBurn = s.burnPerPerson * people;
+    const buffer = monthlyBurn * s.bufferMonths;
+    const requiredCapital = landCost + infra + housing + buffer;
+
+    // ---- Available capital ----
+    const capitalPool = s.adults * s.capitalPerAdult;
+    const capGap = capitalPool - requiredCapital;
+    const requiredPerAdult = requiredCapital / s.adults;
+
+    // ---- Livelihood ----
+    const perAdultYr = s.incomePerAdult > 0 ? s.incomePerAdult : INCOME_MODELS[s.income].perAdultYr;
+    const annualRevenue = s.adults * perAdultYr;
+    const annualBurn = monthlyBurn * 12;
+    const livelihoodRatio = annualRevenue / annualBurn;
+
+    // ---- Runway (months the buffer alone would last if revenue were zero) ----
+    const runwayMonths = s.bufferMonths;
+
+    // ---- Economies-of-scale savings (annual, whole community) ----
+    const childSave = s.children * (A.childcareSolo - A.childcarePooledFloor);
+    const foodSave = s.adults * A.foodSoloMonth * 12 * (1 - A.foodPooledFactor);
+    const healthSave = people * (A.healthSoloMonth - A.healthPooledMonth) * 12;
+    const totalSave = childSave + foodSave + healthSave;
+
+    // ---- Variable scores (0-3) ----
+    const capScore = capitalPool >= requiredCapital ? 3
+                   : capitalPool >= requiredCapital * 0.75 ? 2
+                   : capitalPool >= requiredCapital * 0.5 ? 1 : 0;
+    const scScore = scaleScore(people);
+    const livScore = livelihoodRatio >= 1.3 ? 3
+                   : livelihoodRatio >= 1.0 ? 2
+                   : livelihoodRatio >= 0.7 ? 1 : 0;
+
+    const scores = { Capital: capScore, Scale: scScore, Livelihood: livScore };
+    const minVar = Object.entries(scores).sort((a,b)=>a[1]-b[1])[0];
+
+    return {
+      people, acres, landCost, infra, housing, monthlyBurn, buffer,
+      requiredCapital, capitalPool, capGap, requiredPerAdult,
+      annualRevenue, annualBurn, livelihoodRatio, runwayMonths,
+      childSave, foodSave, healthSave, totalSave,
+      scores, minVar
+    };
+  }
+
+  // ---------- Exercise shock deck ----------
+  function clampState() {
+    const s = CALC_STATE;
+    s.adults = Math.max(2, Math.min(80, Math.round(s.adults)));
+    s.children = Math.max(0, Math.min(40, Math.round(s.children)));
+    s.capitalPerAdult = Math.max(0, Math.min(250000, Math.round(s.capitalPerAdult / 1000) * 1000));
+    s.acresPerPerson = Math.max(0.25, Math.min(3, Math.round(s.acresPerPerson * 20) / 20));
+    s.housingPerPerson = Math.max(20000, Math.min(180000, Math.round(s.housingPerPerson / 5000) * 5000));
+    s.burnPerPerson = Math.max(600, Math.min(3000, Math.round(s.burnPerPerson / 50) * 50));
+    s.bufferMonths = Math.max(1, Math.min(24, Math.round(s.bufferMonths)));
+    s.incomePerAdult = Math.max(0, Math.min(90000, Math.round(s.incomePerAdult / 1000) * 1000));
+    if (!['rural', 'exurban', 'metro'].includes(s.region)) s.region = 'rural';
+  }
+  const SHOCK_CARDS = [
+    { name: 'THE EXODUS', flavor: 'Two founding families hit a governance wall and walk.', effect: 'Adults −4 · Children −2', fact: 'Christian: forming communities mostly die of conflict, not cash.', apply: s => { s.adults -= 4; s.children -= 2; } },
+    { name: 'THE ZONING LETTER', flavor: 'The county cites Belle Terre v. Boraas: too many unrelated adults on one parcel.', effect: 'If not rural → forced to Rural land; if already rural → Adults capped at 12', fact: 'Belle Terre (1974) upheld caps on unrelated adults per dwelling.', apply: s => { if (s.region !== 'rural') s.region = 'rural'; else s.adults = Math.min(s.adults, 12); } },
+    { name: 'THE GRID QUOTE', flavor: 'The utility says your line extension runs 1.5 miles — $90,000 cash, up front.', effect: 'Capital per adult −$5,000', fact: 'Grid extension runs $40–80k per mile.', apply: s => { s.capitalPerAdult -= 5000; } },
+    { name: 'THE RECESSION', flavor: 'The remote-work market sheds a layer; contracts dry up.', effect: 'Income drops to 60% of your engine (override on)', fact: 'Your income engine is your exposure to the outside economy.', apply: s => { const base = s.incomePerAdult > 0 ? s.incomePerAdult : INCOME_MODELS[s.income].perAdultYr; s.incomePerAdult = Math.round(base * 0.6); s.advanced = true; } },
+    { name: 'THE BABY BOOM', flavor: 'Communal life works — six new kids arrive in three years.', effect: 'Children +6 (trick card: pooled care can absorb it)', fact: 'Childcare is $13,128/yr/child solo — but shared care flattens it.', apply: s => { s.children += 6; } },
+    { name: 'THE APPRAISAL', flavor: 'A solar developer bids away the parcel you modeled.', effect: 'Land market one tier pricier (if metro → acres/person +0.5)', fact: 'The $4,350/acre average hides very hot local markets.', apply: s => { if (s.region === 'rural') s.region = 'exurban'; else if (s.region === 'exurban') s.region = 'metro'; else { s.acresPerPerson += 0.5; s.advanced = true; } } },
+    { name: 'THE POOL PAYS', flavor: 'A member needs a full year of serious care.', effect: 'Monthly burn +$150/person', fact: 'Risk pooling is 1/√N — small groups feel single events hardest.', apply: s => { s.burnPerPerson += 150; s.advanced = true; } },
+    { name: 'THE IDEALIST WAVE', flavor: "You're famous; ten broke idealists want in, and half your members want to say yes.", effect: 'Adults +10 AND capital per adult −25%', fact: 'Scale can rescue livelihood while wrecking capital.', apply: s => { s.adults += 10; s.capitalPerAdult = s.capitalPerAdult * 0.75; } },
+    { name: 'DIY WINTER', flavor: 'Your two skilled builders burn out; you hire the framing out.', effect: 'Housing +$15k/person', fact: 'The Open Source Ecology DIY-vs-commercial gap, felt.', apply: s => { s.housingPerPerson += 15000; s.advanced = true; } }
+  ];
+  let shockRemaining = [];
+  function drawShock() {
+    const box = document.getElementById('shock-card');
+    if (!box) return;
+    if (!shockRemaining.length) shockRemaining = SHOCK_CARDS.map((_, i) => i);
+    const idx = shockRemaining.splice(Math.floor(Math.random() * shockRemaining.length), 1)[0];
+    const c = SHOCK_CARDS[idx];
+    box.style.display = 'block';
+    box.innerHTML =
+      `<div><span class="sc-name">☠ ${c.name}</span><span class="sc-left">${shockRemaining.length} left</span></div>` +
+      `<div class="sc-flavor">"${c.flavor}"</div>` +
+      `<div class="sc-effect">EFFECT · ${c.effect}</div>` +
+      `<div class="sc-fact">${c.fact}</div>` +
+      `<button class="calc-xbtn danger" id="shock-apply" style="margin-top:0.4em;">✓ Apply to the numbers</button>`;
+    document.getElementById('shock-apply').addEventListener('click', () => {
+      c.apply(CALC_STATE); clampState(); renderCalc();
+    });
+  }
+
+  function renderCalc() {
+    const root = document.getElementById('calc-root');
+    if (!root) return;
+    const s = CALC_STATE;
+    const incomeOpts = Object.entries(INCOME_MODELS)
+      .map(([k,v]) => `<option value="${k}" ${s.income===k?'selected':''}>${v.label}</option>`).join('');
+    root.innerHTML = `
+      <div class="calc-header">
+        <span class="chip chip-frame">Part IV · Interactive</span>
+        <h2 style="margin:0.3em 0 0;">The Feasibility Calculator</h2>
+        <p class="lede" style="font-size:0.9em; margin-top:0.3em;">Drive the sliders. Watch the binding constraint move.</p>
+      </div>
+      <div class="calc-grid">
+        <div class="calc-inputs">
+          <div class="grp">
+            <label>👥 Adult members <span class="val" id="v-adults">${s.adults}</span></label>
+            <input type="range" id="i-adults" min="2" max="80" step="1" value="${s.adults}">
+            <p class="calc-hint">Working-age members who bring capital &amp; earn income. More adults → deeper economies of scale, but coordination frays past Dunbar's ~150.</p>
+          </div>
+          <div class="grp">
+            <label>🧒 Children <span class="val" id="v-children">${s.children}</span></label>
+            <input type="range" id="i-children" min="0" max="40" step="1" value="${s.children}">
+            <p class="calc-hint">Add to headcount &amp; housing, but unlock the biggest shared-childcare savings.</p>
+          </div>
+          <div class="grp">
+            <label>💰 Capital each adult brings <span class="val" id="v-capital">${fmt(s.capitalPerAdult)}</span></label>
+            <input type="range" id="i-capital" min="0" max="250000" step="5000" value="${s.capitalPerAdult}">
+            <p class="calc-hint">Savings, home equity, or a buy-in each member contributes up front. This is usually the binding constraint.</p>
+          </div>
+          <div class="grp">
+            <label>🗺️ Land market</label>
+            <select id="i-region">
+              <option value="rural" ${s.region==='rural'?'selected':''}>🌾 Rural — ~$4k/acre (remote, cheap)</option>
+              <option value="exurban" ${s.region==='exurban'?'selected':''}>🏡 Exurban — ~$20k/acre (balanced)</option>
+              <option value="metro" ${s.region==='metro'?'selected':''}>🏙️ Near-metro — ~$80k/acre (pricey)</option>
+            </select>
+            <p class="calc-hint">Where you buy. Cheaper land buys more acres — but sits further from jobs &amp; markets.</p>
+          </div>
+          <div class="grp">
+            <label>⚙️ Income engine</label>
+            <select id="i-income">${incomeOpts}</select>
+            <p class="calc-hint" id="income-note"></p>
+          </div>
+          <div style="margin-top:0.2em;">
+            <button id="calc-adv-toggle" type="button" style="background:transparent; border:1px solid #777; color:#ccc; border-radius:4px; padding:0.4em 0.9em; font-size:0.5em; font-family:'Inter',sans-serif; cursor:pointer; letter-spacing:0.05em;">${s.advanced ? '▾ Hide advanced' : '▸ ⚙ Advanced mode'}</button>
+          </div>
+          <div id="calc-adv" style="display:${s.advanced ? 'block' : 'none'}; margin-top:0.7em; padding-top:0.6em; border-top:1px dashed #5a4a3a;">
+            <div class="grp">
+              <label>🌱 Acres per person <span class="val" id="v-acres">${s.acresPerPerson}</span></label>
+              <input type="range" id="i-acres" min="0.25" max="3" step="0.05" value="${s.acresPerPerson}">
+              <p class="calc-hint">Land footprint per member — permaculture 0.25 → beef 2.5+.</p>
+            </div>
+            <div class="grp">
+              <label>🏠 Housing build $/person <span class="val" id="v-housing">${fmt(s.housingPerPerson)}</span></label>
+              <input type="range" id="i-housing" min="20000" max="180000" step="5000" value="${s.housingPerPerson}">
+              <p class="calc-hint">Cost to build/buy a private dwelling per person (before the sharing discount).</p>
+            </div>
+            <div class="grp">
+              <label>🔥 Monthly burn $/person <span class="val" id="v-burn">${fmt(s.burnPerPerson)}</span></label>
+              <input type="range" id="i-burn" min="600" max="3000" step="50" value="${s.burnPerPerson}">
+              <p class="calc-hint">Ongoing cost of living per member per month at communal scale.</p>
+            </div>
+            <div class="grp">
+              <label>🛟 Runway buffer (months) <span class="val" id="v-buffer">${s.bufferMonths}</span></label>
+              <input type="range" id="i-buffer" min="1" max="24" step="1" value="${s.bufferMonths}">
+              <p class="calc-hint">Months of reserve baked into the capital ask before livelihood must carry the burn.</p>
+            </div>
+            <div class="grp">
+              <label>💵 Income $/adult/yr override <span class="val" id="v-income2">${s.incomePerAdult>0?fmt(s.incomePerAdult):'off (model)'}</span></label>
+              <input type="range" id="i-income2" min="0" max="90000" step="1000" value="${s.incomePerAdult}">
+              <p class="calc-hint">Drag off 0 to override the income engine with your own per-adult figure.</p>
+            </div>
+          </div>
+          <div id="calc-exercise" style="margin-top:0.7em; padding-top:0.6em; border-top:1px dashed #6a3a3a;">
+            <div style="font-size:0.44em; color:#b9a77a; text-transform:uppercase; letter-spacing:0.1em; margin-bottom:0.4em;">🎲 Exercise tools</div>
+            <button id="calc-blind-toggle" type="button" class="calc-xbtn">🙈 Blind the numbers</button>
+            <button id="shock-draw" type="button" class="calc-xbtn danger">☠ Draw a shock</button>
+            <div id="shock-card" style="display:none;"></div>
+          </div>
+        </div>
+        <div style="position:relative;">
+          <div class="calc-out${s.blind ? ' blind' : ''}" id="calc-out"><!-- results --></div>
+          <div id="blind-overlay" style="display:${s.blind ? 'flex' : 'none'};">
+            <div class="bo-lock">🙈 Bets are open —<br/>outputs hidden</div>
+            <button class="bo-reveal" id="blind-reveal" type="button">Reveal →</button>
+          </div>
+        </div>
+      </div>
+      <p class="calc-note" style="text-align:center; margin-top:0.8em;">Every constant is editable in the page source under <span class="mono">ASSUMPTIONS</span> — the framework is yours to modify.</p>
+    `;
+
+    const bind = (id, key, isNum) => {
+      const el = document.getElementById(id);
+      el.addEventListener('input', () => {
+        CALC_STATE[key] = isNum ? parseInt(el.value, 10) : el.value;
+        renderCalcOut();
+        // update slider value labels without full re-render
+        const map = { adults:'v-adults', children:'v-children', capital:'v-capital' };
+      });
+    };
+    document.getElementById('i-adults').addEventListener('input', e => { CALC_STATE.adults = +e.target.value; document.getElementById('v-adults').textContent = CALC_STATE.adults; renderCalcOut(); });
+    document.getElementById('i-children').addEventListener('input', e => { CALC_STATE.children = +e.target.value; document.getElementById('v-children').textContent = CALC_STATE.children; renderCalcOut(); });
+    document.getElementById('i-capital').addEventListener('input', e => { CALC_STATE.capitalPerAdult = +e.target.value; document.getElementById('v-capital').textContent = fmt(CALC_STATE.capitalPerAdult); renderCalcOut(); });
+    document.getElementById('i-region').addEventListener('change', e => { CALC_STATE.region = e.target.value; renderCalcOut(); });
+    document.getElementById('i-income').addEventListener('change', e => { CALC_STATE.income = e.target.value; renderCalcOut(); });
+
+    // ----- advanced mode -----
+    document.getElementById('calc-adv-toggle').addEventListener('click', () => {
+      CALC_STATE.advanced = !CALC_STATE.advanced;
+      const panel = document.getElementById('calc-adv');
+      const btn = document.getElementById('calc-adv-toggle');
+      panel.style.display = CALC_STATE.advanced ? 'block' : 'none';
+      btn.textContent = CALC_STATE.advanced ? '▾ Hide advanced' : '▸ ⚙ Advanced mode';
+    });
+    const advBind = (id, key, labelId, fmtFn) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        CALC_STATE[key] = +el.value;
+        document.getElementById(labelId).textContent = fmtFn(+el.value);
+        renderCalcOut();
+      });
+      el.addEventListener('keydown', e => e.stopPropagation());
+    };
+    advBind('i-acres', 'acresPerPerson', 'v-acres', v => v);
+    advBind('i-housing', 'housingPerPerson', 'v-housing', v => fmt(v));
+    advBind('i-burn', 'burnPerPerson', 'v-burn', v => fmt(v));
+    advBind('i-buffer', 'bufferMonths', 'v-buffer', v => v);
+    advBind('i-income2', 'incomePerAdult', 'v-income2', v => v > 0 ? fmt(v) : 'off (model)');
+
+    // ----- exercise: blind toggle -----
+    const setBlind = (on) => {
+      CALC_STATE.blind = on;
+      document.getElementById('calc-out').classList.toggle('blind', on);
+      document.getElementById('blind-overlay').style.display = on ? 'flex' : 'none';
+      document.getElementById('calc-blind-toggle').textContent = on ? '👁 Unblind' : '🙈 Blind the numbers';
+    };
+    document.getElementById('calc-blind-toggle').addEventListener('click', () => setBlind(!CALC_STATE.blind));
+    document.getElementById('blind-reveal').addEventListener('click', () => setBlind(false));
+
+    // ----- exercise: shock deck -----
+    document.getElementById('shock-draw').addEventListener('click', drawShock);
+
+    renderCalcOut();
+  }
+
+  function renderCalcOut() {
+    const out = document.getElementById('calc-out');
+    if (!out) return;
+    const r = computeCalc();
+    document.getElementById('income-note').textContent = INCOME_MODELS[CALC_STATE.income].note;
+
+    const feasible = r.capGap >= 0 && r.livelihoodRatio >= 1 && r.scores.Scale >= 2;
+    let vColor, vName, vSub;
+    if (feasible) {
+      vColor = '#2D5A3D'; vName = 'The numbers close'; vSub = 'Fundable and self-sustaining — on paper.';
+    } else if (r.minVar[1] <= 0) {
+      vColor = '#8B0000'; vName = 'Blocked'; vSub = `${r.minVar[0]} scores 0 — fix this first.`;
+    } else {
+      vColor = '#B5651D'; vName = 'Not yet — but close'; vSub = `Binding constraint: ${r.minVar[0]}.`;
+    }
+
+    const gapClass = r.capGap >= 0 ? 'good' : 'bad';
+    const livClass = r.livelihoodRatio >= 1 ? 'good' : 'bad';
+
+    out.innerHTML = `
+      <div class="verdict-box" style="border-color:${vColor}; background:${vColor}22;">
+        <div class="vlabel">Verdict</div>
+        <div class="vname" style="color:${vColor === '#2D5A3D' ? '#8FCBA3' : vColor === '#8B0000' ? '#E89090' : '#E0A878'};">${vName}</div>
+        <div class="vsub">${vSub}</div>
+      </div>
+      <div class="metric"><span class="k">Capital required</span><span class="v">${fmt(r.requiredCapital)}</span></div>
+      <div class="metric"><span class="k">— of which land (${r.acres.toFixed(0)} ac)</span><span class="v">${fmt(r.landCost)}</span></div>
+      <div class="metric"><span class="k">— housing</span><span class="v">${fmt(r.housing)}</span></div>
+      <div class="metric"><span class="k">Capital pool (${CALC_STATE.adults} × ${fmt(CALC_STATE.capitalPerAdult)})</span><span class="v">${fmt(r.capitalPool)}</span></div>
+      <div class="metric"><span class="k">Capital surplus / gap</span><span class="v ${gapClass}">${r.capGap>=0?'+':''}${fmt(r.capGap)}</span></div>
+      <div class="metric"><span class="k">Required per adult</span><span class="v">${fmt(r.requiredPerAdult)}</span></div>
+      <div class="metric"><span class="k">Livelihood coverage</span><span class="v ${livClass}">${(r.livelihoodRatio*100).toFixed(0)}% of burn</span></div>
+      <div class="metric"><span class="k">Scale (U-curve fit)</span><span class="v ${r.scores.Scale>=2?'good':'bad'}">${r.scores.Scale}/3 · ${r.people} ppl</span></div>
+      <div class="calc-savings">
+        <div class="sh">Economies of scale — saved per year vs. going it alone</div>
+        <div class="metric"><span class="k">Childcare pooling</span><span class="v good">${fmt(r.childSave)}</span></div>
+        <div class="metric"><span class="k">Food (bulk + kitchen)</span><span class="v good">${fmt(r.foodSave)}</span></div>
+        <div class="metric"><span class="k">Healthcare pooling</span><span class="v good">${fmt(r.healthSave)}</span></div>
+        <div class="metric" style="border-bottom:none;"><span class="k"><strong>Total annual saving</strong></span><span class="v good">${fmt(r.totalSave)}</span></div>
+      </div>
+    `;
+  }
+
+  Reveal.on('ready', () => { if (document.getElementById('calc-root')) renderCalc(); });
+  Reveal.on('slidechanged', (event) => {
+    if (event.currentSlide && event.currentSlide.id === 'calc-slide') {
+      const root = document.getElementById('calc-root');
+      if (root && !root.children.length) renderCalc();
+    }
+  });
+
+  // =============================================================
+  // INTERACTIVE WIDGETS — land + economies of scale
+  // =============================================================
+  function money(n) {
+    n = Math.round(n);
+    if (Math.abs(n) >= 1000000) return '$' + (n / 1e6).toFixed(2) + 'M';
+    if (Math.abs(n) >= 100000) return '$' + Math.round(n / 1000) + 'k';
+    return '$' + n.toLocaleString('en-US');
+  }
+
+  // ---------- Land widget ----------
+  const LAND_DIETS = [
+    { key: 'vegan', label: '🌱 Permaculture', acres: 0.25, explain: '<b>🌱 Intensive permaculture.</b> ~<span class="hl">0.25 ac</span>/person — raised beds, food forests, poultry &amp; aquaculture feed you on very little land, but it is <em>labor-heavy</em>. A 20-person commune fits on ~5 productive acres.' },
+    { key: 'veg',   label: '🥕 Vegetarian',   acres: 0.5,  explain: '<b>🥕 Vegetarian + dairy.</b> ~<span class="hl">0.5 ac</span>/person — add pasture for a few dairy goats or a cow, plus grain. Roughly double a vegan plot, still land-efficient.' },
+    { key: 'avg',   label: '🍗 Average US',    acres: 1.2,  explain: '<b>🍗 The average US diet.</b> ~<span class="hl">1.2 ac</span>/person (Pimentel / Cornell) — meat, grain &amp; dairy at typical American levels. The realistic planning default.' },
+    { key: 'beef',  label: '🐄 With beef',     acres: 2.5,  explain: '<b>🐄 Raising your own beef.</b> <span class="hl">2–3+ ac</span>/person — cattle need pasture and feed, the single biggest driver of land needs. Most communes buy meat and skip this.' }
+  ];
+  const LAND_REGIONS = [
+    { key: 'rural',   label: 'Rural $4.4k',   price: 4350 },
+    { key: 'exurban', label: 'Exurban $20k',  price: 20000 },
+    { key: 'metro',   label: 'Metro $80k',    price: 80000 }
+  ];
+  const landState = { diet: 'avg', people: 20, region: 'rural' };
+  function renderLandWidget() {
+    const root = document.getElementById('land-widget');
+    if (!root) return;
+    root.innerHTML =
+      '<div class="whead">🗺️ Try it — set diet, size &amp; market</div>' +
+      '<div class="seglabel">Diet — drives acres per person</div>' +
+      '<div class="seg" id="land-diet">' + LAND_DIETS.map(d => `<button data-k="${d.key}" class="${landState.diet===d.key?'on':''}">${d.label} · ${d.acres}ac</button>`).join('') + '</div>' +
+      '<div class="seglabel">Land market</div>' +
+      '<div class="seg" id="land-region">' + LAND_REGIONS.map(r => `<button data-k="${r.key}" class="${landState.region===r.key?'on':''}">${r.label}</button>`).join('') + '</div>' +
+      `<label class="rng">People in the commune <span class="v" id="land-people-v">${landState.people}</span></label>` +
+      `<input type="range" id="land-people" min="4" max="60" step="1" value="${landState.people}">` +
+      '<div class="outs" id="land-outs"></div>';
+    root.querySelectorAll('#land-diet button').forEach(b => b.addEventListener('click', () => { landState.diet = b.dataset.k; renderLandWidget(); }));
+    root.querySelectorAll('#land-region button').forEach(b => b.addEventListener('click', () => { landState.region = b.dataset.k; renderLandWidget(); }));
+    const ppl = document.getElementById('land-people');
+    ppl.addEventListener('input', () => { landState.people = +ppl.value; document.getElementById('land-people-v').textContent = landState.people; updateLandOuts(); });
+    ppl.addEventListener('keydown', e => e.stopPropagation());
+    updateLandOuts();
+  }
+  function updateLandOuts() {
+    const outs = document.getElementById('land-outs');
+    if (!outs) return;
+    const diet = LAND_DIETS.find(d => d.key === landState.diet);
+    const region = LAND_REGIONS.find(r => r.key === landState.region);
+    const explain = document.getElementById('land-diet-explain');
+    if (explain) explain.innerHTML = diet.explain;
+    const totalAc = diet.acres * landState.people;
+    const cost = totalAc * region.price;
+    outs.innerHTML =
+      `<div class="out"><div class="n">${diet.acres}</div><div class="k">acres / person</div></div>` +
+      `<div class="out"><div class="n">${totalAc.toFixed(0)}</div><div class="k">total acres</div></div>` +
+      `<div class="out"><div class="n">${money(cost)}</div><div class="k">land cost</div></div>`;
+  }
+
+  // ---------- Economies-of-scale widgets ----------
+  const ECON = {
+    child: {
+      slider: { label: '👶 Children in the commune', min: 1, max: 24, val: 6 },
+      compute: (n) => {
+        const alone = n * 13128;
+        const caregivers = Math.max(1, Math.ceil(n / 6));
+        const shared = caregivers * 35000;
+        return { aloneLabel: `Market childcare · ${n} kids`, alone,
+          sharedLabel: `Shared care · ${caregivers} caregiver${caregivers > 1 ? 's' : ''}`, shared, unit: '/yr',
+          note: shared < alone ? `↓ save ${money(alone - shared)}/yr — one caregiver covers ~6 kids` : `Too few kids to fill a caregiver — pool more families` };
+      }
+    },
+    housing: {
+      slider: { label: '🏠 Households sharing', min: 1, max: 35, val: 12 },
+      compute: (n) => {
+        const alone = n * 24000;
+        const factor = 1 - 0.35 * Math.min(1, n / 25);
+        const shared = alone * factor;
+        return { aloneLabel: `Separate rentals · ${n} homes`, alone,
+          sharedLabel: `Cohousing + shared commons`, shared, unit: '/yr',
+          note: `↓ ${Math.round((1 - factor) * 100)}% — shared kitchens, laundries, guest rooms, tools` };
+      }
+    },
+    food: {
+      slider: { label: '🍲 People eating together', min: 1, max: 60, val: 20 },
+      compute: (n) => {
+        const alone = n * 4800;
+        const bulk = 1 - 0.25 * Math.min(1, n / 30);
+        const household = n >= 7 ? 0.9 : (n >= 3 ? 0.95 : 1);
+        const shared = alone * bulk * household;
+        return { aloneLabel: `Individual groceries · ${n} ppl`, alone,
+          sharedLabel: `Bulk buying + communal kitchen`, shared, unit: '/yr',
+          note: `↓ ${Math.round((1 - bulk * household) * 100)}% — wholesale + shared cooking + less waste` };
+      }
+    },
+    health: {
+      slider: { label: '🩺 People in the risk pool', min: 2, max: 200, val: 20 },
+      compute: (n) => {
+        const alone = n * 497 * 12;
+        const pooledPer = (230 + 220 / Math.sqrt(n)) * 12;
+        const shared = n * pooledPer;
+        return { aloneLabel: `Individual ACA · ${n} ppl`, alone,
+          sharedLabel: `Pooled / self-insured`, shared, unit: '/yr',
+          note: n < 50 ? `↓ cheaper, but pools under ~50 are unstable — buy stop-loss` : `↓ ${Math.round((1 - shared / alone) * 100)}% — big pools are cheaper AND predictable` };
+      }
+    },
+    pension: {
+      slider: { label: '👵 People in the longevity pool', min: 2, max: 200, val: 25 },
+      compute: (n) => {
+        const alone = 4000;
+        const rate = Math.min(7.5, 4 + 3.5 * Math.min(1, n / 50));
+        const shared = Math.round(rate * 1000);
+        return { aloneLabel: `Go it alone · 4% rule`, alone,
+          sharedLabel: `Pooled annuity · ${rate.toFixed(1)}%`, shared, unit: ' /yr per $100k',
+          note: `↑ +${Math.round((shared / alone - 1) * 100)}% income — the "mortality credit" grows with the pool` };
+      }
+    }
+  };
+  const econState = {};
+  function renderEcon(root) {
+    const key = root.dataset.econ;
+    const cfg = ECON[key];
+    if (!cfg) return;
+    if (econState[key] === undefined) econState[key] = cfg.slider.val;
+    const n = econState[key];
+    root.innerHTML =
+      `<label class="rng">${cfg.slider.label} <span class="v" id="econ-${key}-v">${n}</span></label>` +
+      `<input type="range" id="econ-${key}-r" min="${cfg.slider.min}" max="${cfg.slider.max}" step="1" value="${n}">` +
+      `<div class="econbars" id="econ-${key}-out"></div>`;
+    const r = document.getElementById(`econ-${key}-r`);
+    r.addEventListener('input', () => { econState[key] = +r.value; document.getElementById(`econ-${key}-v`).textContent = r.value; updateEcon(root); });
+    r.addEventListener('keydown', e => e.stopPropagation());
+    updateEcon(root);
+  }
+  function updateEcon(root) {
+    const key = root.dataset.econ;
+    const res = ECON[key].compute(econState[key]);
+    const mx = Math.max(res.alone, res.shared) || 1;
+    document.getElementById(`econ-${key}-out`).innerHTML =
+      `<div class="r"><div class="l"><span>${res.aloneLabel}</span><span class="a">${money(res.alone)}${res.unit}</span></div><div class="t"><div class="f alone" style="width:${res.alone / mx * 100}%"></div></div></div>` +
+      `<div class="r"><div class="l"><span>${res.sharedLabel}</span><span class="a">${money(res.shared)}${res.unit}</span></div><div class="t"><div class="f shared" style="width:${res.shared / mx * 100}%"></div></div></div>` +
+      `<div class="savenote">${res.note}</div>`;
+  }
+
+  function initInteractive() {
+    const lw = document.getElementById('land-widget');
+    if (lw && !lw.children.length) renderLandWidget();
+    document.querySelectorAll('[data-econ]').forEach(el => { if (!el.children.length) renderEcon(el); });
+  }
+  Reveal.on('ready', initInteractive);
+  Reveal.on('slidechanged', initInteractive);
+
+  // =============================================================
+  // PER-SLIDE NOTES + EXPORT
+  // =============================================================
+  const NOTE_KEY = 'session5-notes-v1';
+  function loadNotes() {
+    try { return JSON.parse(localStorage.getItem(NOTE_KEY) || '{}'); }
+    catch (e) { return {}; }
+  }
+  function saveNote(idx, val) {
+    const all = loadNotes();
+    if (val && val.trim()) all[idx] = val; else delete all[idx];
+    localStorage.setItem(NOTE_KEY, JSON.stringify(all));
+  }
+  function slideSections() {
+    return Array.from(document.querySelectorAll('.reveal .slides > section'));
+  }
+  function slideTitle(section, idx) {
+    const h = section.querySelector('h1, h2, h3');
+    if (h && h.textContent.trim()) return h.textContent.trim();
+    const chip = section.querySelector('.chip');
+    if (chip && chip.textContent.trim()) return chip.textContent.trim();
+    return 'Slide ' + (idx + 1);
+  }
+  function injectNotes() {
+    const notes = loadNotes();
+    const sections = slideSections();
+    sections.forEach((sec, idx) => {
+      if (sec.id === 'notes-slide') return;               // no note box on the export slide
+      if (sec.querySelector(':scope > .slide-note')) return; // already injected
+      const wrap = document.createElement('div');
+      wrap.className = 'slide-note';
+      wrap.innerHTML = '<label>&#9998; Your notes &middot; slide ' + (idx + 1) + '</label>' +
+        '<textarea rows="2" placeholder="Add a comment for this slide…"></textarea>';
+      const ta = wrap.querySelector('textarea');
+      if (notes[idx]) ta.value = notes[idx];
+      ta.addEventListener('input', () => saveNote(idx, ta.value));
+      // keep keystrokes (space, arrows, etc.) inside the textarea, away from Reveal
+      ta.addEventListener('keydown', (e) => e.stopPropagation());
+      sec.appendChild(wrap);
+    });
+  }
+  function buildExport() {
+    const notes = loadNotes();
+    const sections = slideSections();
+    const out = ['# Feasibility Deep-Dive — my notes', ''];
+    let any = false;
+    sections.forEach((sec, idx) => {
+      const v = notes[idx];
+      if (v && v.trim()) {
+        any = true;
+        out.push('## Slide ' + (idx + 1) + ': ' + slideTitle(sec, idx));
+        out.push(v.trim());
+        out.push('');
+      }
+    });
+    if (!any) out.push('(No notes yet — type in the box at the bottom of any slide.)');
+    return out.join('\n');
+  }
+  function refreshPreview() {
+    const pre = document.getElementById('notes-preview');
+    if (pre) pre.textContent = buildExport();
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch (e) {
+      try {
+        const t = document.createElement('textarea');
+        t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+        document.body.appendChild(t); t.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(t); return ok;
+      } catch (e2) { return false; }
+    }
+  }
+  function setStatus(msg) {
+    const s = document.getElementById('notes-status');
+    if (s) { s.textContent = msg; if (msg) setTimeout(() => { if (s.textContent === msg) s.textContent = ''; }, 2500); }
+  }
+  function wireNotesButtons() {
+    const copyBtn = document.getElementById('copy-notes-btn');
+    const dlBtn = document.getElementById('download-notes-btn');
+    const clearBtn = document.getElementById('clear-notes-btn');
+    if (copyBtn && !copyBtn.dataset.wired) {
+      copyBtn.dataset.wired = '1';
+      copyBtn.addEventListener('click', async () => {
+        const ok = await copyText(buildExport());
+        setStatus(ok ? 'Copied to clipboard ✓' : 'Copy failed — select the text below manually');
+      });
+    }
+    if (dlBtn && !dlBtn.dataset.wired) {
+      dlBtn.dataset.wired = '1';
+      dlBtn.addEventListener('click', () => {
+        const blob = new Blob([buildExport()], { type: 'text/markdown' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = 'feasibility-notes.md';
+        document.body.appendChild(a); a.click();
+        document.body.removeChild(a); URL.revokeObjectURL(url);
+        setStatus('Downloaded feasibility-notes.md');
+      });
+    }
+    if (clearBtn && !clearBtn.dataset.wired) {
+      clearBtn.dataset.wired = '1';
+      clearBtn.addEventListener('click', () => {
+        if (clearBtn.dataset.armed === '1') {
+          localStorage.removeItem(NOTE_KEY);
+          slideSections().forEach(sec => {
+            const ta = sec.querySelector(':scope > .slide-note textarea');
+            if (ta) ta.value = '';
+          });
+          refreshPreview();
+          clearBtn.dataset.armed = ''; clearBtn.textContent = 'Clear all';
+          setStatus('All notes cleared');
+        } else {
+          clearBtn.dataset.armed = '1'; clearBtn.textContent = 'Click again to confirm';
+          setStatus('This will erase every note. Click again to confirm.');
+          setTimeout(() => { if (clearBtn.dataset.armed === '1') { clearBtn.dataset.armed = ''; clearBtn.textContent = 'Clear all'; } }, 3000);
+        }
+      });
+    }
+  }
+  Reveal.on('ready', () => { injectNotes(); wireNotesButtons(); refreshPreview(); });
+  Reveal.on('slidechanged', (event) => {
+    if (event.currentSlide && event.currentSlide.id === 'notes-slide') refreshPreview();
+  });
+</script>
+</body>
+</html>
